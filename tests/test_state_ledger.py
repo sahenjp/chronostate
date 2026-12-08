@@ -36,6 +36,21 @@ def ledger_conversation() -> Conversation:
     return Conversation("ledger-demo", tuple(sessions))
 
 
+def multi_update_conversation() -> Conversation:
+    return Conversation("multi-update", (
+        Session("s-one", (
+            Turn("s-one:1", "Alice", "I live in Oslo.", "s-one", 1, "2023-05-08"),
+            Turn("s-one:2", "Alice", "I work as a counselor.", "s-one", 2, "2023-05-08"),
+            Turn("s-one:3", "Alice", "I am single.", "s-one", 3, "2023-05-08"),
+        ), "2023-05-08", 1),
+        Session("s-two", (
+            Turn("s-two:1", "Alice", "I moved to Bergen.", "s-two", 1, "2023-06-03"),
+            Turn("s-two:2", "Alice", "I started working as a teacher.", "s-two", 2, "2023-06-03"),
+            Turn("s-two:3", "Alice", "I got engaged to Ben.", "s-two", 3, "2023-06-03"),
+        ), "2023-06-03", 2),
+    ))
+
+
 def test_compile_state_ledger_resolves_first_person_and_classifies_slots():
     ledger = compile_state_ledger(ledger_conversation())
     entries = ledger.entries
@@ -79,23 +94,119 @@ def test_slot_resonance_lifts_matching_subject_state_turn_without_labels():
     assert result.retrieved[0].score > 0
 
 
-def test_compiled_state_card_is_budgeted_grounded_and_disabled_at_tight_budgets():
+def test_state_updates_card_is_compact_grounded_and_disabled_at_tight_budgets():
     conv = ledger_conversation()
     counter = WordCounter()
     q = EvalQuestion("q", "Where does Alice live now?", "", "x", (), "x")
     wide = ChronoResonanceRetriever().retrieve(conv, q, 1200, counter)
-    assert wide.rendered_context.startswith("[Compiled Facts]\n")
+    assert wide.rendered_context.startswith("[State Updates]\n")
+    assert not wide.rendered_context.startswith("[Compiled Facts]")
     card = wide.rendered_context.split("\n\n", 1)[0]
+    assert len(card.splitlines()) <= 3
+    assert "UPDATED" in card and "==>" in card
     assert "location" in card and "Oslo" in card and "Bergen" in card
-    assert counter.count(card) <= min(220, int(0.08 * 1200))
+    assert all("UPDATED" in line and "==>" in line for line in card.splitlines()[1:])
+    assert "watercolor" not in card
+    assert counter.count(card) <= 90
     assert counter.count(wide.rendered_context) == wide.used_tokens <= 1200
     selected = wide.retrieved_turn_ids
     for entry in compile_state_ledger(conv).entries:
-        if entry.value in card:
+        if entry.supersedes_turn_idx is not None and entry.value in card:
             assert conv.turns[entry.turn_idx].id in selected
     tight = ChronoResonanceRetriever().retrieve(conv, q, 500, counter)
-    assert not tight.rendered_context.startswith("[Compiled Facts]")
+    assert not tight.rendered_context.startswith(("[Compiled Facts]", "[State Updates]"))
     assert counter.count(tight.rendered_context) == tight.used_tokens <= 500
+
+
+def test_state_updates_card_emits_cross_session_single_valued_update():
+    conv = Conversation("austin-seattle", (
+        Session("s-one", (
+            Turn("s-one:1", "Alice", "I live in Austin and work as a counselor.", "s-one", 1, "2023-05-08"),
+            Turn("s-one:2", "Bob", "That sounds meaningful.", "s-one", 2, "2023-05-08"),
+        ), "2023-05-08", 1),
+        Session("s-two", (
+            Turn("s-two:1", "Alice", "I moved to Seattle last Friday and started working as a teacher.", "s-two", 1, "2023-06-03"),
+            Turn("s-two:2", "Bob", "Congrats on the move!", "s-two", 2, "2023-06-03"),
+        ), "2023-06-03", 2),
+    ))
+    counter = WordCounter()
+    q = EvalQuestion("q", "Where does Alice live now?", "", "x", (), "x")
+    result = ChronoResonanceRetriever().retrieve(conv, q, 1200, counter)
+    assert result.rendered_context.startswith("[State Updates]\n")
+    card = result.rendered_context.split("\n\n", 1)[0]
+    assert re.search(r"UPDATED[^\n]*Austin[^\n]*==>[^\n]*Seattle", card)
+    assert len(card.splitlines()) <= 3
+    assert sum(line.startswith("- ") for line in card.splitlines()) <= 3
+    assert counter.count(card) <= 90
+
+
+def test_state_updates_card_is_empty_without_cross_session_update():
+    conv = Conversation("stable-preferences", (
+        Session("s-one", (
+            Turn("s-one:1", "Alice", "I love watercolor painting and I adopted a cat named Luna.", "s-one", 1, "2023-05-08"),
+            Turn("s-one:2", "Bob", "That sounds lovely.", "s-one", 2, "2023-05-08"),
+        ), "2023-05-08", 1),
+        Session("s-two", (
+            Turn("s-two:1", "Alice", "I still love watercolor painting.", "s-two", 1, "2023-06-03"),
+            Turn("s-two:2", "Bob", "Wonderful!", "s-two", 2, "2023-06-03"),
+        ), "2023-06-03", 2),
+    ))
+    counter = WordCounter()
+    q = EvalQuestion("q", "What does Alice enjoy?", "", "x", (), "x")
+    result = ChronoResonanceRetriever().retrieve(conv, q, 1200, counter)
+    baseline = ChronoResonanceRetriever(include_state_card=False).retrieve(conv, q, 1200, counter)
+    assert result.rendered_context
+    assert result.rendered_context == baseline.rendered_context
+    assert result.used_tokens == baseline.used_tokens
+    assert "[State Updates]" not in result.rendered_context
+    assert "[Compiled Facts]" not in result.rendered_context
+    assert counter.count(result.rendered_context) == result.used_tokens <= 1200
+
+
+def test_state_updates_card_limits_header_plus_update_lines_to_three():
+    conv = multi_update_conversation()
+    counter = WordCounter()
+    q = EvalQuestion(
+        "q",
+        "Where does Alice live now, what is her job, and what is her relationship status?",
+        "",
+        "x",
+        (),
+        "x",
+    )
+    wide = ChronoResonanceRetriever().retrieve(conv, q, 1200, counter)
+    assert wide.rendered_context.startswith("[State Updates]\n")
+    card = wide.rendered_context.split("\n\n", 1)[0]
+    lines = card.splitlines()
+    assert len(lines) == 3
+    assert lines[0] == "[State Updates]"
+    assert all("UPDATED" in line and "==>" in line for line in lines[1:])
+    assert counter.count(card) <= 90
+
+
+def test_conversations_without_state_updates_do_not_spend_budget_on_state_headers():
+    conv = Conversation("stable-only", (
+        Session("s-one", (
+            Turn("s-one:1", "Alice", "I live in Oslo.", "s-one", 1, "2023-05-08"),
+            Turn("s-one:2", "Bob", "How long have you lived there?", "s-one", 2, "2023-05-08"),
+            Turn("s-one:3", "Alice", "For five years.", "s-one", 3, "2023-05-08"),
+        ), "2023-05-08", 1),
+        Session("s-two", (
+            Turn("s-two:1", "Bob", "What is new?", "s-two", 1, "2023-06-03"),
+            Turn("s-two:2", "Alice", "Work is busy, but life is calm.", "s-two", 2, "2023-06-03"),
+        ), "2023-06-03", 2),
+    ))
+    ledger = compile_state_ledger(conv)
+    assert any(entry.slot == "location" and "Oslo" in entry.value for entry in ledger.entries)
+    assert all(entry.supersedes_turn_idx is None for entry in ledger.entries)
+    counter = WordCounter()
+    q = EvalQuestion("q", "Where does Alice live now?", "", "x", (), "x")
+    with_cards_enabled = ChronoResonanceRetriever().retrieve(conv, q, 1200, counter)
+    without_cards = ChronoResonanceRetriever(include_state_card=False).retrieve(conv, q, 1200, counter)
+    assert not with_cards_enabled.rendered_context.startswith(("[Compiled Facts]", "[State Updates]"))
+    assert with_cards_enabled.rendered_context == without_cards.rendered_context
+    assert with_cards_enabled.used_tokens == without_cards.used_tokens
+    assert counter.count(with_cards_enabled.rendered_context) == with_cards_enabled.used_tokens <= 1200
 
 
 def test_state_ledger_does_not_use_turn_or_conversation_metadata():

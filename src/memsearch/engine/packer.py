@@ -805,14 +805,13 @@ def _query_entity_tokens(query_weights: dict[str, float]) -> set[str]:
     }
 
 
-def _compiled_state_card(
+def _render_state_card(
     index: ConversationIndex,
     wave: WavefrontResult,
     selected_indices: list[int],
     token_counter,
-    budget_tokens: int,
 ) -> str:
-    """Render compact grounded state lines strictly from selected evidence turns."""
+    """Render at most three explicit causal updates from selected evidence turns."""
     if not wave.query_slots or not selected_indices:
         return ""
     ledger = ensure_state_ledger(index)
@@ -822,6 +821,8 @@ def _compiled_state_card(
     seen_lines: set[str] = set()
     for i in selected:
         for entry in ledger.entries_for_turn(i):
+            if entry.supersedes_turn_idx is None:
+                continue
             overlap = extract_features(entry.value).atoms.keys() & wave.query_weights.keys()
             subject_tokens = set(normalize_space(entry.subject).split())
             subject_hit = bool(subject_tokens & query_entities)
@@ -829,7 +830,7 @@ def _compiled_state_card(
             if not (slot_hit or overlap or subject_hit):
                 continue
             score = (2.4 if slot_hit else 0.0) + min(2.0, sum(wave.query_weights.get(atom, 0.0) for atom in overlap))
-            score += (0.55 if subject_hit else 0.0) + (0.35 if entry.is_update else 0.0) + (0.30 if entry.supersedes_turn_idx is not None else 0.0)
+            score += (0.55 if subject_hit else 0.0) + (0.35 if entry.is_update else 0.0) + 0.30
             if score <= 0.0:
                 continue
             line = ledger.transition_line(entry)
@@ -849,22 +850,16 @@ def _compiled_state_card(
     rows = list(by_identity.values())
     superseded = {entry.supersedes_turn_idx for _score, entry in rows if entry.supersedes_turn_idx is not None}
     rows = [row for row in rows if row[1].turn_idx not in superseded or row[1].supersedes_turn_idx is not None]
-    strongest = sorted(rows, key=lambda row: (-row[0], row[1].turn_idx, row[1].slot))[:8]
+    strongest = sorted(rows, key=lambda row: (-row[0], row[1].turn_idx, row[1].slot))[:3]
     chronological = sorted((entry for _score, entry in strongest), key=lambda entry: (entry.event_date or "9999", entry.session_pos, entry.turn_idx, entry.slot))
-    cap = min(220, int(0.08 * budget_tokens))
-    lines = ["[Compiled Facts]"]
-    used = token_counter.count(lines[0] + "\n")
+    lines = ["[State Updates]"]
     for entry in chronological:
-        line = "- " + ledger.transition_line(entry)
-        cost = token_counter.count(line + "\n")
-        if len(lines) > 1 and used + cost > cap:
+        if len(lines) >= 3:
             break
-        if len(lines) == 1 and used + cost > cap:
-            continue
-        lines.append(line)
-        used += cost
-        if len(lines) >= 9:
-            break
+        candidate_lines = lines + ["- " + ledger.transition_line(entry)]
+        candidate = "\n".join(candidate_lines)
+        if token_counter.count(candidate) <= 90:
+            lines = candidate_lines
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
@@ -886,7 +881,7 @@ def pack_wavefront(
 
     if include_state_card:
         probe = pack_wavefront(index, wave, budget_tokens, token_counter, query=query, include_state_card=False)
-        card = _compiled_state_card(index, wave, probe.selected_indices, token_counter, budget_tokens)
+        card = _render_state_card(index, wave, probe.selected_indices, token_counter)
         if card:
             prefix = card + "\n\n"
             card_cost = token_counter.count(prefix)
@@ -894,7 +889,7 @@ def pack_wavefront(
             if inner_budget > 0:
                 for _attempt in range(3):
                     inner = pack_wavefront(index, wave, inner_budget, token_counter, query=query, include_state_card=False)
-                    card = _compiled_state_card(index, wave, inner.selected_indices, token_counter, budget_tokens)
+                    card = _render_state_card(index, wave, inner.selected_indices, token_counter)
                     if not card:
                         return inner
                     prefix = card + "\n\n"
