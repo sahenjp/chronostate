@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from functools import lru_cache, partial
+from itertools import islice
 from pathlib import Path
 from typing import Any, Iterable
 
 from memsearch.engine import ChronoResonanceRetriever
 from memsearch.eval.bm25_baseline import BM25BaselineRetriever
-from memsearch.eval.datasets import category_counts, load_locomo, load_longmemeval
+from memsearch.eval.datasets import category_counts, iter_longmemeval_examples, load_locomo, load_longmemeval
 from memsearch.eval.metrics import (
     TOKENIZER_CHOICES,
     TokenCounter,
@@ -37,11 +39,13 @@ REFERENCE_TARGETS = {
         "BM25": {"SSU": 0.97, "SSA": 1.00, "SSP": 0.47, "Multi": 0.06, "Temp": 0.15, "KU": 0.01},
         "neveremem": {"SSU": 0.95, "SSA": 0.93, "SSP": 0.73, "Multi": 0.79, "Temp": 0.86, "KU": 0.97},
     },
+    "longmemeval_m": {},
 }
 
 CATEGORY_ORDER = {
     "locomo": ["MH", "Temp", "OD", "SH", "ADV"],
     "longmemeval_s": ["SSU", "SSA", "SSP", "Multi", "Temp", "KU"],
+    "longmemeval_m": ["SSU", "SSA", "SSP", "Multi", "Temp", "KU"],
 }
 
 @lru_cache(maxsize=len(TOKENIZER_CHOICES))
@@ -49,22 +53,32 @@ def process_token_counter(tokenizer: str = "o200k") -> TokenCounter:
     return TokenCounter(tokenizer=tokenizer)
 
 
-_RETRIEVERS: dict[tuple[str, str, float, float], Any] = {}
+_RETRIEVERS: dict[tuple[str, str, float, float, int], Any] = {}
 
 
-def process_retriever(engine: str, unit: str, k1: float, b: float):
-    key = (engine, unit, k1, b)
+def process_retriever(engine: str, unit: str, k1: float, b: float, cache_capacity: int = 8):
+    key = (engine, unit, k1, b, cache_capacity)
     if key not in _RETRIEVERS:
         if engine == "chrono":
-            _RETRIEVERS[key] = ChronoResonanceRetriever()
+            _RETRIEVERS[key] = ChronoResonanceRetriever(cache_capacity=cache_capacity)
         else:
             _RETRIEVERS[key] = BM25BaselineRetriever(unit=unit, k1=k1, b=b)
     return _RETRIEVERS[key]
 
 
+def memory_bounded_workers(benchmark: str, requested_workers: int) -> int:
+    """Return the worker count allowed for a benchmark's memory profile."""
+    workers = max(1, int(requested_workers))
+    if benchmark == "longmemeval_m":
+        return min(2, workers)
+    return workers
+
+
 def eval_one(payload: tuple[BenchmarkExample, str, str, float, float, int], tokenizer: str = "o200k") -> dict[str, Any]:
     example, engine, unit, k1, b, budget = payload
-    retriever = process_retriever(engine, unit, k1, b)
+    started = time.perf_counter()
+    cache_capacity = 0 if example.question.benchmark == "longmemeval_m" else 8
+    retriever = process_retriever(engine, unit, k1, b, cache_capacity=cache_capacity)
     result = retriever.retrieve(example.conversation, example.question, budget, process_token_counter(tokenizer))
     gold = example.question.evidence_turn_ids
     retrieved = result.retrieved_turn_ids
@@ -89,6 +103,7 @@ def eval_one(payload: tuple[BenchmarkExample, str, str, float, float, int], toke
         "used_tokens": result.used_tokens,
         "budget_tokens": result.budget_tokens,
         "is_abstention": example.question.is_abstention,
+        "elapsed_ms": (time.perf_counter() - started) * 1000.0,
         "haystack_session_count": len(example.conversation.sessions),
         "haystack_turn_count": sum(len(s.turns) for s in example.conversation.sessions),
     }
@@ -125,6 +140,59 @@ def evaluate_examples(
     return [row for rows in nested for row in rows]
 
 
+def evaluate_streaming_examples(
+    examples: Iterable[BenchmarkExample],
+    *,
+    engine: str,
+    unit: str,
+    k1: float,
+    b: float,
+    budget: int,
+    workers: int,
+    tokenizer: str = "o200k",
+) -> list[dict[str, Any]]:
+    """Evaluate a one-pass example iterator with bounded in-flight haystacks.
+
+    Unlike :func:`evaluate_examples`, this function never groups or materializes
+    the input.  At most ``workers`` giant examples are submitted at a time; a new
+    row is pulled from the iterator only after a previous row has finished.
+    Returned metric rows are small scalars/ids and may safely be retained.
+    """
+    if workers <= 1:
+        rows: list[dict[str, Any]] = []
+        for example in examples:
+            rows.append(eval_one((example, engine, unit, k1, b, budget), tokenizer))
+        return rows
+
+    iterator = iter(examples)
+    pending: dict[Any, int] = {}
+    rows_by_position: dict[int, dict[str, Any]] = {}
+    exhausted = False
+    next_position = 0
+
+    def fill(pool: ProcessPoolExecutor) -> None:
+        nonlocal exhausted, next_position
+        while not exhausted and len(pending) < workers:
+            try:
+                example = next(iterator)
+            except StopIteration:
+                exhausted = True
+                return
+            future = pool.submit(eval_one, (example, engine, unit, k1, b, budget), tokenizer=tokenizer)
+            pending[future] = next_position
+            next_position += 1
+
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        fill(pool)
+        while pending:
+            done, _unfinished = wait(tuple(pending), return_when=FIRST_COMPLETED)
+            for future in done:
+                position = pending.pop(future)
+                rows_by_position[position] = future.result()
+            fill(pool)
+    return [rows_by_position[position] for position in sorted(rows_by_position)]
+
+
 def _metric_summary(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
     rows = list(rows)
     out: dict[str, Any] = {"n": len(rows)}
@@ -137,6 +205,15 @@ def _metric_summary(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "valid_n": len(valid_values),
             "empty_gold_n": len(rows) - len(valid_values),
         }
+    elapsed = sorted(float(row.get("elapsed_ms", 0.0)) for row in rows)
+    if elapsed:
+        out["elapsed_ms"] = {
+            "mean_ms": sum(elapsed) / len(elapsed),
+            "p50_ms": elapsed[max(0, math.ceil(0.50 * len(elapsed)) - 1)],
+            "p95_ms": elapsed[max(0, math.ceil(0.95 * len(elapsed)) - 1)],
+        }
+    else:
+        out["elapsed_ms"] = {"mean_ms": 0.0, "p50_ms": 0.0, "p95_ms": 0.0}
     out["mean_used_tokens"] = sum(row["used_tokens"] for row in rows) / len(rows) if rows else 0.0
     out["mean_retrieved_turns"] = sum(row["retrieved_turns"] for row in rows) / len(rows) if rows else 0.0
     out["mean_gold_turns"] = sum(row["gold_turns"] for row in rows) / len(rows) if rows else 0.0
@@ -183,6 +260,8 @@ def print_table(summary: dict[str, Any], unit: str, budget: int) -> None:
             f"{fmt(bm25_ref):>7}  {fmt(nem_ref):>9}  {row['mean_used_tokens']:>7.0f}  "
             f"{row['mean_gold_turns']:>4.2f}/{row['strict_all_recall']['valid_n']}"
         )
+    latency = summary["overall"]["elapsed_ms"]
+    print(f"latency_ms mean={latency['mean_ms']:.1f} p50={latency['p50_ms']:.1f} p95={latency['p95_ms']:.1f}")
     print("strict/mean/anyhit/sess exclude empty-gold rows; JSON also contains mean_zero_empty_gold.")
 
 
@@ -224,7 +303,7 @@ def load_benchmark(benchmark: str, data_dir: Path, *, include_adversarial: bool 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", default="bm25", choices=["bm25", "chrono"], help="retriever implementation")
-    parser.add_argument("--benchmark", default="all", choices=["all", "locomo", "longmemeval", "longmemeval_s"])
+    parser.add_argument("--benchmark", default="all", choices=["all", "locomo", "longmemeval", "longmemeval_s", "longmemeval_m"])
     parser.add_argument("--budget", type=int, default=4500, choices=[2500, 4500], help="token budget (other values can be passed with --any-budget)")
     parser.add_argument("--any-budget", type=int, default=None, help="non-standard token budget")
     parser.add_argument("--unit", default="session", choices=["turn", "session"])
@@ -243,12 +322,16 @@ def main(argv: list[str] | None = None) -> int:
 
     budget = args.any_budget if args.any_budget is not None else args.budget
     started = time.time()
-    datasets = load_benchmark(args.benchmark, args.data_dir, include_adversarial=args.include_adversarial)
-    if args.limit is not None:
-        datasets = {name: rows[: args.limit] for name, rows in datasets.items()}
+    if args.benchmark == "longmemeval_m":
+        datasets: dict[str, Any] = {"longmemeval_m": None}
+    else:
+        datasets = load_benchmark(args.benchmark, args.data_dir, include_adversarial=args.include_adversarial)
+        if args.limit is not None:
+            datasets = {name: rows[: args.limit] for name, rows in datasets.items()}
 
+    workers = memory_bounded_workers(args.benchmark, args.workers)
     token_counter = process_token_counter(args.tokenizer)
-    print(f"token_counter={token_counter.backend}; workers={args.workers}; unit={'turn' if args.engine == 'chrono' else args.unit}; k1={args.k1}; b={args.b}; budget={budget}")
+    print(f"token_counter={token_counter.backend}; workers={workers}; unit={'turn' if args.engine == 'chrono' else args.unit}; k1={args.k1}; b={args.b}; budget={budget}")
 
     output: dict[str, Any] = {
         "engine": args.engine,
@@ -264,19 +347,54 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     for benchmark, examples in datasets.items():
-        unique_conversations = {ex.conversation.id: ex.conversation for ex in examples}
-        output["dataset_stats"][benchmark] = {
-            "questions": len(examples),
-            "category_counts": dict(category_counts(examples)),
-            "conversations": len(unique_conversations),
-            "unique_conversation_turns": sum(sum(len(s.turns) for s in conv.sessions) for conv in unique_conversations.values()),
-            "question_haystack_turn_instances": sum(sum(len(s.turns) for s in ex.conversation.sessions) for ex in examples),
-            "empty_gold_questions": sum(not ex.question.evidence_turn_ids for ex in examples),
-            "abstention_questions": sum(ex.question.is_abstention for ex in examples),
-        }
-        if args.inspect:
-            inspect_examples(examples, benchmark)
-        rows = evaluate_examples(examples, engine=args.engine, unit=args.unit, k1=args.k1, b=args.b, budget=budget, workers=args.workers, tokenizer=args.tokenizer)
+        if benchmark == "longmemeval_m":
+            stream = iter_longmemeval_examples(args.data_dir / "longmemeval_m_cleaned.json")
+            if args.limit is not None:
+                stream = islice(stream, args.limit)
+            categories: Counter[str] = Counter()
+            conversation_ids: set[str] = set()
+            stats = {
+                "questions": 0,
+                "unique_conversation_turns": 0,
+                "question_haystack_turn_instances": 0,
+                "empty_gold_questions": 0,
+                "abstention_questions": 0,
+            }
+
+            def observed_examples():
+                for example in stream:
+                    categories[example.question.category] += 1
+                    stats["questions"] += 1
+                    turn_count = sum(len(session.turns) for session in example.conversation.sessions)
+                    stats["question_haystack_turn_instances"] += turn_count
+                    if example.conversation.id not in conversation_ids:
+                        conversation_ids.add(example.conversation.id)
+                        stats["unique_conversation_turns"] += turn_count
+                    stats["empty_gold_questions"] += int(not example.question.evidence_turn_ids)
+                    stats["abstention_questions"] += int(example.question.is_abstention)
+                    yield example
+
+            rows = evaluate_streaming_examples(
+                observed_examples(), engine=args.engine, unit=args.unit, k1=args.k1, b=args.b,
+                budget=budget, workers=workers, tokenizer=args.tokenizer,
+            )
+            stats["category_counts"] = dict(categories)
+            stats["conversations"] = len(conversation_ids)
+            output["dataset_stats"][benchmark] = stats
+        else:
+            unique_conversations = {ex.conversation.id: ex.conversation for ex in examples}
+            output["dataset_stats"][benchmark] = {
+                "questions": len(examples),
+                "category_counts": dict(category_counts(examples)),
+                "conversations": len(unique_conversations),
+                "unique_conversation_turns": sum(sum(len(s.turns) for s in conv.sessions) for conv in unique_conversations.values()),
+                "question_haystack_turn_instances": sum(sum(len(s.turns) for s in ex.conversation.sessions) for ex in examples),
+                "empty_gold_questions": sum(not ex.question.evidence_turn_ids for ex in examples),
+                "abstention_questions": sum(ex.question.is_abstention for ex in examples),
+            }
+            if args.inspect:
+                inspect_examples(examples, benchmark)
+            rows = evaluate_examples(examples, engine=args.engine, unit=args.unit, k1=args.k1, b=args.b, budget=budget, workers=workers, tokenizer=args.tokenizer)
         summary = summarize(rows, benchmark)
         summary["rows"] = rows
         output["benchmarks"][benchmark] = summary

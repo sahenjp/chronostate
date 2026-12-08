@@ -415,7 +415,4 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
     from memsearch.engine.cooccur import build_cooccurrence_field
 
     index.cooccurrence_field = build_cooccurrence_field(index)
-    from memsearch.engine.state_ledger import compile_state_ledger
-
-    index.state_ledger = compile_state_ledger(conversation)
     return index

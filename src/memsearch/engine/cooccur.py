@@ -57,11 +57,28 @@ def build_cooccurrence_field(index: ConversationIndex, radius: int = 2, *, max_n
     per_turn_limit = 8
     kept_by_turn: list[set[str]] = []
     eligible: set[str] = set()
+    surprisal_cache: dict[str, float] = {}
+    eligible_cache: dict[str, bool] = {}
+
+    def cached_surprisal(atom: str) -> float:
+        value = surprisal_cache.get(atom)
+        if value is None:
+            value = feature_surprisal(atom, index)
+            surprisal_cache[atom] = value
+        return value
+
+    def cached_eligible(atom: str) -> bool:
+        value = eligible_cache.get(atom)
+        if value is None:
+            value = _eligible_atom(atom, index)
+            eligible_cache[atom] = value
+        return value
+
     for record in index.records:
         candidates = [
-            (feature_surprisal(atom, index) * (1.0 + 0.15 * min(count - 1, 2)), atom)
+            (cached_surprisal(atom) * (1.0 + 0.15 * min(count - 1, 2)), atom)
             for atom, count in record.features.atoms.items()
-            if _eligible_atom(atom, index)
+            if cached_eligible(atom)
         ]
         candidates.sort(key=lambda item: (-item[0], item[1]))
         kept = {atom for _score, atom in candidates[:per_turn_limit]}

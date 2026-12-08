@@ -63,7 +63,7 @@ def test_state_update_chain_links_old_to_new_for_single_valued_slots():
 def test_detect_query_slots_uses_general_question_intent_only():
     assert detect_query_slots("Where does she live now?") == frozenset({"location"})
     assert detect_query_slots("What is my job and where did I study?") == frozenset({"occupation_edu"})
-    assert detect_query_slots("What is his relationship status and does he have kids?") == frozenset({"family_pets"})
+    assert detect_query_slots("What is his relationship status and does he have kids?") == frozenset({"relationship_status", "family_pets"})
     assert detect_query_slots("What activities would they enjoy?") == frozenset({"preference_hobby"})
     assert detect_query_slots("Which books has he read or bought?") == frozenset({"possession_media"})
     assert detect_query_slots("When did she attend the festival?") == frozenset({"event_milestone"})
@@ -139,3 +139,57 @@ def test_tight_budget_context_is_verbatim_and_uses_many_evidence_excerpts():
         candidates = [turn for turn in conv.turns if turn.speaker == speaker or {"U": "user", "A": "assistant"}.get(speaker) == turn.speaker]
         assert any(body in turn.text or body in turn.display_text for turn in candidates)
     assert counter.count(result.rendered_context) == result.used_tokens <= 500
+
+
+def test_multivalued_slots_never_chain_as_updated_even_with_change_cues():
+    rows = [
+        ("s-one", "2023-05-08", [("Alice", "My favorite hobby is watercolor painting and I bought a camera.")]),
+        ("s-two", "2023-06-03", [("Alice", "Now my favorite hobby is oil painting and I bought a bicycle.")]),
+    ]
+    sessions = tuple(
+        Session(sid, tuple(Turn(f"{sid}:1", speaker, text, sid, 1, stamp) for speaker, text in turns), stamp, pos)
+        for pos, (sid, stamp, turns) in enumerate(rows, 1)
+    )
+    ledger = compile_state_ledger(Conversation("multi-valued", sessions))
+    assert any(entry.slot == "preference_hobby" and "oil painting" in entry.value for entry in ledger.entries)
+    assert any(entry.slot == "possession_media" and "bicycle" in entry.value for entry in ledger.entries)
+    for entry in ledger.entries:
+        if entry.slot in {"family_pets", "preference_hobby", "possession_media", "event_milestone"}:
+            assert entry.supersedes_turn_idx is None
+            line = ledger.transition_line(entry)
+            assert "UPDATED" not in line
+            assert "==>" not in line
+
+
+def test_relationship_status_is_single_valued_and_chains_old_to_new():
+    conv = Conversation("relationship", (
+        Session("s-one", (Turn("s-one:1", "Alice", "I am single right now.", "s-one", 1, "2023-05-08"),), "2023-05-08", 1),
+        Session("s-two", (Turn("s-two:1", "Alice", "I got engaged to Ben last weekend.", "s-two", 1, "2023-06-03"),), "2023-06-03", 2),
+    ))
+    ledger = compile_state_ledger(conv)
+    rows = [entry for entry in ledger.entries if entry.slot == "relationship_status"]
+    assert len(rows) == 2
+    assert rows[-1].supersedes_turn_idx == rows[0].turn_idx
+    line = ledger.transition_line(rows[-1])
+    assert "UPDATED" in line and "==>" in line and "single" in line and "engaged" in line
+    assert not any(entry.slot == "family_pets" and "engaged" in entry.value for entry in ledger.entries)
+
+
+def test_compiled_values_do_not_start_with_truncated_auxiliary_or_conjunction_fragments():
+    conv = Conversation("clauses", (
+        Session("s-one", (
+            Turn("s-one:1", "Alice", "Yeah, I have been into pottery lately, and it has been wonderful.", "s-one", 1, "2023-05-08"),
+            Turn("s-one:2", "Alice", "But have been hiking every weekend since then.", "s-one", 2, "2023-05-08"),
+            Turn("s-one:3", "Bob", "That sounds amazing!", "s-one", 3, "2023-05-08"),
+            Turn("s-one:4", "Bob", "Congrats on the move!", "s-one", 4, "2023-05-08"),
+        ), "2023-05-08", 1),
+    ))
+    ledger = compile_state_ledger(conv)
+    assert ledger.entries
+    for entry in ledger.entries:
+        first = entry.value.lower().split(None, 1)[0]
+        assert first not in {"have", "has", "had", "been", "being", "and", "but", "so", "or"}
+        assert not entry.value.lower().startswith(("have been", "and ", "but ", "so "))
+        assert len(entry.value.split()) <= 32
+        assert "sounds amazing" not in entry.value.lower()
+        assert "congrats on the move" not in entry.value.lower()

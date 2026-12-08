@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import codecs
 import json
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from memsearch.types import BenchmarkExample, Conversation, EvalQuestion, Session, Turn
 
@@ -80,6 +81,117 @@ def locomo_conversation(raw: dict) -> Conversation:
     )
 
 
+def _json_container_end(text: str, start: int = 0) -> int | None:
+    """Return the end offset of a complete JSON object/array starting at ``start``.
+
+    This lightweight boundary scanner exists so the streaming reader can hand one
+    complete value at a time to ``json.JSONDecoder.raw_decode`` without first
+    materializing the whole input file.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for pos in range(start, len(text)):
+        char = text[pos]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth == 0:
+                return pos + 1
+            if depth < 0:
+                raise ValueError("malformed JSON container: unexpected closing bracket")
+    return None
+
+
+def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 1024):
+    """Yield rows from a large top-level JSON array without loading the file.
+
+    The reader consumes UTF-8 input in bounded binary chunks (4 MiB by default),
+    detects one complete top-level object/array boundary at a time, and decodes
+    only that value with ``json.JSONDecoder.raw_decode``.  It is intended for the
+    multi-gigabyte LongMemEval-M haystack file, where even the standard
+    ``json.load`` representation of one row must be allowed to fall out of scope
+    before the next row is read.
+    """
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    utf8_decoder = codecs.getincrementaldecoder("utf-8")()
+    json_decoder = json.JSONDecoder()
+    buffer = ""
+    eof = False
+
+    with Path(path).open("rb") as handle:
+        def read_chunk() -> bool:
+            nonlocal buffer, eof
+            if eof:
+                return False
+            chunk = handle.read(chunk_size)
+            if chunk:
+                buffer += utf8_decoder.decode(chunk, final=False)
+                return True
+            tail = utf8_decoder.decode(b"", final=True)
+            eof = True
+            if tail:
+                buffer += tail
+            return bool(tail)
+
+        read_chunk()
+        buffer = buffer.lstrip()
+        while not buffer and not eof and read_chunk():
+            buffer = buffer.lstrip()
+        if not buffer or buffer[0] != "[":
+            raise ValueError("streaming LongMemEval input must be a top-level JSON array")
+        buffer = buffer[1:]
+
+        expect_value = True
+        while True:
+            buffer = buffer.lstrip()
+            while not buffer and not eof and read_chunk():
+                buffer = buffer.lstrip()
+            if not buffer:
+                if expect_value:
+                    raise ValueError("unexpected end of streaming LongMemEval input")
+                raise ValueError("unterminated top-level JSON array")
+
+            if expect_value and buffer[0] == "]":
+                return
+            if not expect_value:
+                if buffer[0] == "]":
+                    return
+                if buffer[0] != ",":
+                    raise ValueError("expected comma or array end after streaming LongMemEval row")
+                buffer = buffer[1:]
+                expect_value = True
+                continue
+
+            if buffer[0] not in "{[":
+                raise ValueError("streaming LongMemEval rows must be JSON objects or arrays")
+            end = _json_container_end(buffer)
+            while end is None and not eof:
+                if not read_chunk():
+                    break
+                end = _json_container_end(buffer)
+            if end is None:
+                raise ValueError("unterminated JSON row in streaming LongMemEval input")
+            row, consumed = json_decoder.raw_decode(buffer[:end])
+            if consumed != end:
+                raise ValueError("internal streaming JSON boundary mismatch")
+            buffer = buffer[end:]
+            expect_value = False
+            yield row
+
+
 def load_locomo(path: str | Path, include_adversarial: bool = False) -> list[BenchmarkExample]:
     """Load LoCoMo evaluation examples.
 
@@ -116,7 +228,7 @@ def load_locomo(path: str | Path, include_adversarial: bool = False) -> list[Ben
     return examples
 
 
-def longmemeval_example(row: dict) -> BenchmarkExample:
+def longmemeval_example(row: dict, benchmark: str = "longmemeval_s") -> BenchmarkExample:
     sessions: list[Session] = []
     evidence_turn_ids: list[str] = []
 
@@ -141,7 +253,7 @@ def longmemeval_example(row: dict) -> BenchmarkExample:
             turns=turns,
             timestamp=date,
             session_index=session_index,
-            metadata={"benchmark": "longmemeval_s"},
+            metadata={"benchmark": benchmark},
         )
         sessions.append(session)
         for turn in session.turns:
@@ -153,7 +265,7 @@ def longmemeval_example(row: dict) -> BenchmarkExample:
     conversation = Conversation(
         id=f"longmemeval:{question_id}",
         sessions=tuple(sessions),
-        metadata={"benchmark": "longmemeval_s", "question_date": row.get("question_date")},
+        metadata={"benchmark": benchmark, "question_date": row.get("question_date")},
     )
     question = EvalQuestion(
         id=question_id,
@@ -162,7 +274,7 @@ def longmemeval_example(row: dict) -> BenchmarkExample:
         category=LONGMEMEVAL_CATEGORY_NAMES.get(raw_type, raw_type),
         raw_category=raw_type,
         evidence_turn_ids=tuple(dict.fromkeys(evidence_turn_ids)),
-        benchmark="longmemeval_s",
+        benchmark=benchmark,
         is_abstention=question_id.endswith("_abs"),
         metadata={
             "question_date": row.get("question_date"),
@@ -172,6 +284,20 @@ def longmemeval_example(row: dict) -> BenchmarkExample:
         },
     )
     return BenchmarkExample(conversation=conversation, question=question)
+
+
+def iter_longmemeval_examples(
+    path: str | Path,
+    *,
+    chunk_size: int = 4 * 1024 * 1024,
+    benchmark: str = "longmemeval_m",
+) -> Iterator[BenchmarkExample]:
+    """Stream LongMemEval rows as benchmark examples one at a time."""
+
+    def convert(row: dict) -> BenchmarkExample:
+        return longmemeval_example(row, benchmark=benchmark)
+
+    return map(convert, iter_longmemeval_streaming(path, chunk_size=chunk_size))
 
 
 def load_longmemeval(path: str | Path) -> list[BenchmarkExample]:

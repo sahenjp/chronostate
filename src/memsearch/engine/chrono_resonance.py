@@ -16,12 +16,19 @@ from memsearch.types import Conversation, EvalQuestion, RetrievalResult
 
 def _fingerprint(conversation: Conversation) -> bytes:
     digest = blake2b(digest_size=32)
+
+    def add_field(value) -> None:
+        data = str(value).encode("utf-8", "surrogatepass")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+
     for session in conversation.sessions:
-        turns = tuple(
-            (turn.id, turn.session_id, turn.turn_index, turn.speaker, turn.text, turn.timestamp)
-            for turn in session.turns
-        )
-        digest.update(repr((session.id, session.timestamp, turns)).encode("utf-8"))
+        add_field(session.id)
+        add_field(session.timestamp)
+        add_field(len(session.turns))
+        for turn in session.turns:
+            for value in (turn.id, turn.session_id, turn.turn_index, turn.speaker, turn.text, turn.timestamp):
+                add_field(value)
     return digest.digest()
 
 
@@ -29,12 +36,12 @@ class ConversationIndexCache:
     """Small LRU cache; evaluations often repeat each haystack across many questions."""
 
     def __init__(self, capacity: int = 8):
-        self.capacity = max(1, capacity)
+        self.capacity = max(0, capacity)
         self._cache: OrderedDict[tuple[str, bytes, str | None], ConversationIndex] = OrderedDict()
 
     def get(self, conversation: Conversation, token_backend: str | None = None) -> ConversationIndex:
-        key = (conversation.id, _fingerprint(conversation), token_backend)
-        if key in self._cache:
+        key = (conversation.id, _fingerprint(conversation), token_backend) if self.capacity else None
+        if key is not None and key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
         index = build_conversation_index(
@@ -42,10 +49,11 @@ class ConversationIndexCache:
             temporal_resolver=resolve_calendar_atoms,
             stance_functions=(persona_density, state_update_signal),
         )
-        self._cache[key] = index
-        self._cache.move_to_end(key)
-        while len(self._cache) > self.capacity:
-            self._cache.popitem(last=False)
+        if self.capacity:
+            self._cache[key] = index
+            self._cache.move_to_end(key)
+            while len(self._cache) > self.capacity:
+                self._cache.popitem(last=False)
         return index
 
     def clear(self) -> None:

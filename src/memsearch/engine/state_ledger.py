@@ -16,6 +16,7 @@ from memsearch.types import Conversation
 _WORD = re.compile(r"\S+")
 _SPACE = re.compile(r"\s+")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+|;\s+|\s+[–—]\s+")
+_CLAUSE_CANDIDATE = re.compile(r"(?<=\S)(?:\s*,)?\s+(?:and|but|so|or)\s+", re.I)
 _FIRST_PERSON = re.compile(r"\b(?:i|i['’]m|i['’]ve|i['’]d|i['’]ll|me|my|mine|we|we['’]re|we['’]ve|our|ours|us)\b", re.I)
 _UPDATE = re.compile(
     r"\b(?:moved|moves|moving|switched|switches|switching|changed|changes|changing|now|currently|new|replaced|"
@@ -57,9 +58,13 @@ _SLOT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"counselor|counsellor|teacher|business|internship|employee|employer|office|edu|education)\b",
         ),
         (
+            "relationship_status",
+            r"\b(?:married|marry|wedding|partner|husband|wife|single|divorced|divorce|engaged|engagement|"
+            r"breakup|broken\s+up|boyfriend|girlfriend|relationship)\b",
+        ),
+        (
             "family_pets",
-            r"\b(?:married|marry|wedding|partner|husband|wife|daughter|son|kid|kids|child|children|single|"
-            r"divorced|divorce|engaged|engagement|breakup|broken\s+up|adopted|adoption|pet|pets|dog|dogs|cat|cats|"
+            r"\b(?:daughter|son|kid|kids|child|children|adopted|adoption|pet|pets|dog|dogs|cat|cats|"
             r"puppy|puppies|turtle|turtles|kitten|kittens|breed|mom|dad|mother|father|grandma|grandpa|grandmother|grandfather|family)\b",
         ),
         (
@@ -89,7 +94,8 @@ _QUERY_SLOT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     for slot, pattern in (
         ("location", r"\b(?:live|lives|living|moved?|moving|relocat\w*|located|hometown|home\s+country)\b|\bwhere\b[^?\\n]{0,80}\b(?:live|move|moved|located|based)\b|\bwhere\b\s+(?:are|is|am|do|does|did)\s+\w+\s+from\b"),
         ("occupation_edu", r"\b(?:job|jobs|work|working|career|study|studies|studying|education|educaton|degree|major|school|college|university|profession|counseling|counselling)\b"),
-        ("family_pets", r"\b(?:pet|pets|dog|dogs|cat|cats|puppy|turtle|turtles|married|marriage|kids?|children|relationship|family|husband|wife|partner|single|divorced|adopt\w*)\b"),
+        ("relationship_status", r"\b(?:married|marriage|relationship|husband|wife|partner|single|divorced|engaged|boyfriend|girlfriend)\b"),
+        ("family_pets", r"\b(?:pet|pets|dog|dogs|cat|cats|puppy|turtle|turtles|kids?|children|family|adopt\w*)\b"),
         ("preference_hobby", r"\b(?:hobby|hobbies|allergic|allergy|joy|favorite|favourite|prefer|preferred|enjoy|like|activities|activity|interests?|destress|de-stress|pastime|passionate)\b"),
         ("possession_media", r"\b(?:book|books|writing|writings|write|screenplay|movie|movies|film|show|series|bought|buy|gift|own|car|bike|camera|painting|screenplay|playlist|album|band)\b"),
         ("event_milestone", r"\b(?:when|attend\w*|join\w*|trip|event|events|plan|planning|festival|conference|race|marathon|birthday|celebrat\w*|participat\w*|signed\s+up)\b"),
@@ -97,6 +103,7 @@ _QUERY_SLOT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 _RELATIONSHIP_CUES = re.compile(r"\b(?:married|wedding|partner|husband|wife|single|divorced|engaged|breakup|broken\s+up)\b", re.I)
+_REACTION_ONLY = re.compile(r"^(?:congrats|congratulations|nice|cool|awesome|amazing|good\s+luck|happy\s+for\s+you|that\s+sounds)\b", re.I)
 _FAVORITE_CUES = re.compile(r"\b(?:favorite|favourite|prefer|prefers|preferred)\b", re.I)
 _ROLE_CUES = re.compile(
     r"\b(?:job|career|work|working|works|profession|counselor|counsellor|teacher|business|promoted|started\s+working)\b",
@@ -131,7 +138,7 @@ class StateLedger:
         date_text = entry.event_date or "unknown date"
         if entry.supersedes_turn_idx is None:
             return f"{entry.subject} | {entry.slot} ({date_text}): {entry.value}"
-        previous = next((item for item in self.entries if item.turn_idx == entry.supersedes_turn_idx and item.slot == entry.slot), None)
+        previous = next((item for item in self.entries if item.turn_idx == entry.supersedes_turn_idx and item.slot == entry.slot and item.chain_key == entry.chain_key), None)
         if previous is None:
             return f"{entry.subject} | {entry.slot} (UPDATED {date_text}): {entry.value}"
         old_date = previous.event_date or "unknown date"
@@ -154,8 +161,14 @@ def _word_spans(text: str) -> list[re.Match[str]]:
     return list(_WORD.finditer(text))
 
 
-def _trim_value(text: str, cue_start: int, max_words: int = 16) -> str:
-    """Return a compact contiguous source span centered near the cue."""
+def _trim_value(text: str, cue_start: int, max_words: int = 32) -> str:
+    """Return a complete, compact source clause containing the cue.
+
+    State facts should remain verbatim, but never degenerate into sentence shards
+    such as "have been ..." or "and ...".  If a clear subject cannot be found or
+    the sentence is too long to preserve completely, the cue is skipped instead
+    of emitting a misleading fragment.
+    """
     words = _word_spans(text)
     if not words:
         return ""
@@ -166,40 +179,129 @@ def _trim_value(text: str, cue_start: int, max_words: int = 16) -> str:
         else:
             break
 
-    # Prefer a natural statement start: nearest first-person pronoun or capitalized
-    # subject within the six words before the cue.
-    start = max(0, cue_word - 8)
-    for pos in range(max(0, cue_word - 6), cue_word + 1):
-        token = words[pos].group(0).strip(".,!?;:()[]\"'").lower()
-        if token in {"i", "i'm", "i've", "we", "we're", "my"} or token[:1].isupper():
-            start = pos
-            break
-    end = min(len(words), max(cue_word + 8, start + max_words))
-    if end - start > max_words:
-        end = start + max_words
+    def token(pos: int) -> str:
+        return words[pos].group(0).strip(".,!?;:()[]\"'").lower()
 
-    # Drop leading social filler without fabricating or rearranging text.
-    while start < end and words[start].group(0).strip(".,!?;:()[]\"'").lower() in _LEADING_FILLER:
-        start += 1
-    while end > start and words[end - 1].group(0).strip(".,!?;:()[]\"'").lower() in _TRAILING_GLUE:
+    incomplete_starts = {
+        "and", "but", "so", "or", "because", "then", "have", "has", "had", "been", "being",
+        "am", "is", "are", "was", "were", "do", "does", "did",
+    }
+    subject_tokens = {"i", "i'm", "ive", "i've", "we", "we're", "weve", "we've", "my", "our"}
+
+    subject_pos: int | None = None
+    for pos in range(max(0, cue_word - 10), cue_word + 1):
+        current = token(pos)
+        raw = words[pos].group(0).strip(".,!?;:()[]\"'")
+        if current in subject_tokens:
+            subject_pos = pos
+            break
+        if (
+            raw[:1].isupper()
+            and current not in incomplete_starts
+            and current not in _LEADING_FILLER
+            and current not in _NAME_EXCLUDE
+        ):
+            subject_pos = pos
+            break
+    if subject_pos is None:
+        return ""
+
+    start = subject_pos
+    end = len(words)
+
+    # Evaluative tails ("and it was wonderful") are conversational reactions,
+    # not additional state.  They are removed only at an explicit clause boundary.
+    reaction_tail = re.search(
+        r"\s+(?:and|but|so)\s+(?:it|that|this)\s+(?:is|was|has|had|feels?|sounds?|seems?|looks?)\b.*$",
+        text[words[start].start():],
+        re.I,
+    )
+    if reaction_tail:
+        tail_start = words[start].start() + reaction_tail.start()
+        while end > start and words[end - 1].start() >= tail_start:
+            end -= 1
+
+    if end - start > max_words:
+        boundary: int | None = None
+        limit = min(len(words), start + max_words)
+        for pos in range(cue_word + 1, limit):
+            current = token(pos)
+            following = token(pos + 1) if pos + 1 < len(words) else ""
+            raw = words[pos].group(0)
+            if current in {"which", "because", "although", "though"}:
+                boundary = pos
+                break
+            if current in {"and", "but", "so", "or"} and following in {
+                "i", "we", "it", "they", "he", "she", "that", "this",
+            }:
+                boundary = pos
+                break
+            if raw.endswith((",", ";", ":")) and pos > cue_word:
+                boundary = pos + 1
+                break
+        if boundary is None:
+            return ""
+        end = boundary
+
+    while end > start and token(end - 1) in _TRAILING_GLUE:
         end -= 1
-    if end <= start:
-        start, end = cue_word, min(len(words), cue_word + max_words)
+    if end - start < 3 or end - start > max_words:
+        return ""
+    if token(start) in incomplete_starts:
+        return ""
     return _clean_clause(text[words[start].start():words[end - 1].end()])
+
+
+def _split_independent_clauses(fragment: str) -> list[str]:
+    """Split only conjunctions that introduce a new explicit-subject clause.
+
+    The split keeps shared-subject compounds such as "I live in Oslo and work as
+    a counselor" intact, while separating "I love X, but now I prefer Y" into
+    crisp self-contained clauses.  The conjunction itself is dropped because the
+    following explicit subject already makes the clause understandable.
+    """
+    parts: list[str] = []
+    cursor = 0
+    for match in _CLAUSE_CANDIDATE.finditer(fragment):
+        following = fragment[match.end():].lstrip()
+        following_words = re.findall(r"[\w’'-]+", following[:80])
+        if not following_words:
+            continue
+        probe = following_words[0].lower().strip("'’")
+        if probe in {"now", "then", "currently", "recently", "anyway", "anyways"} and len(following_words) > 1:
+            probe = following_words[1].lower().strip("'’")
+        raw_probe = following_words[1] if probe != following_words[0].lower().strip("'’") and len(following_words) > 1 else following_words[0]
+        explicit_pronoun = probe in {"i", "we", "they", "he", "she", "it"}
+        explicit_name = bool(raw_probe[:1].isupper()) and probe not in _NAME_EXCLUDE
+        if not (explicit_pronoun or explicit_name):
+            continue
+        part = _clean_clause(fragment[cursor:match.start()])
+        if part:
+            parts.append(part)
+        cursor = match.end()
+    part = _clean_clause(fragment[cursor:])
+    if part:
+        parts.append(part)
+    return parts or ([fragment] if fragment else [])
 
 
 def _fragments(text: str) -> list[str]:
     fragments: list[str] = []
     cursor = 0
+    sentences: list[str] = []
     for match in _SENTENCE_SPLIT.finditer(text):
         part = _clean_clause(text[cursor:match.start()])
         if part:
-            fragments.append(part)
+            sentences.append(part)
         cursor = match.end()
     part = _clean_clause(text[cursor:])
     if part:
-        fragments.append(part)
-    return fragments or ([_clean_clause(text)] if _clean_clause(text) else [])
+        sentences.append(part)
+    if not sentences and _clean_clause(text):
+        sentences = [_clean_clause(text)]
+    for sentence in sentences:
+        fragments.extend(_split_independent_clauses(sentence))
+    return fragments
 
 
 def _proper_subject(fragment: str, speaker: str, known_speakers: frozenset[str]) -> str:
@@ -245,14 +347,11 @@ def _subject_for(fragment: str, speaker: str, known_speakers: frozenset[str]) ->
 
 
 def _chain_key(slot: str, fragment: str) -> str | None:
-    if slot == "location":
-        return "location"
-    if slot == "occupation_edu" and _ROLE_CUES.search(fragment):
-        return "occupation_role"
-    if slot == "family_pets" and _RELATIONSHIP_CUES.search(fragment):
-        return "relationship"
-    if slot == "preference_hobby" and _FAVORITE_CUES.search(fragment):
-        return "favorite"
+    # Only intrinsically single-valued state slots may render old ==> new
+    # transitions.  Preferences, pets/family members, possessions, media, and
+    # events accumulate over time and therefore never form update chains.
+    if slot in {"location", "occupation_edu", "relationship_status"}:
+        return slot
     return None
 
 
@@ -261,9 +360,30 @@ def _canonical(text: str) -> str:
     text = re.sub(r"[^\w\s']+", " ", text)
     words = (
         word for word in _SPACE.sub(" ", text).strip().split()
-        if word not in {"i", "im", "ive", "we", "our", "my", "still", "now", "currently", "really", "just"}
+        if word not in {
+            "i", "im", "ive", "we", "our", "my", "still", "now", "currently", "really", "just",
+            "a", "an", "the", "and", "or", "but", "so", "to", "of", "in", "on", "at", "for", "with",
+            "is", "are", "was", "were", "am", "be", "been", "being", "have", "has", "had",
+            "do", "does", "did", "it", "its", "this", "that",
+        }
     )
     return " ".join(words)
+
+_SLOT_FRAME_WORDS = {
+    "family_pets": {"adopt", "adopted", "adoption", "pet", "pets"},
+    "preference_hobby": {
+        "love", "loves", "loved", "like", "likes", "liked", "enjoy", "enjoys", "enjoyed",
+        "prefer", "prefers", "preferred", "favorite", "favourite", "hobby", "hobbies", "into",
+    },
+    "possession_media": {"bought", "buy", "buying", "got", "own", "owns", "owned", "read", "reading"},
+    "event_milestone": {"attended", "attend", "attending", "joined", "join", "joining", "started", "start", "finished", "finish"},
+}
+
+
+def _multi_value_tokens(slot: str, canonical: str) -> frozenset[str]:
+    words = frozenset(canonical.split())
+    content = frozenset(word for word in words if word not in _SLOT_FRAME_WORDS.get(slot, frozenset()))
+    return content or words
 
 
 def _iso_day(timestamp: str | None) -> str | None:
@@ -278,6 +398,15 @@ def _event_date(fragment: str, timestamp: str | None) -> str | None:
         if days:
             return days[0]
     return _iso_day(timestamp)
+
+
+def ensure_state_ledger(index) -> StateLedger:
+    """Compile a conversation ledger on first use and cache it on the index."""
+    ledger = index.state_ledger
+    if ledger is None:
+        ledger = compile_state_ledger(index.conversation)
+        index.state_ledger = ledger
+    return ledger
 
 
 def compile_state_ledger(conversation: Conversation) -> StateLedger:
@@ -301,7 +430,7 @@ def compile_state_ledger(conversation: Conversation) -> StateLedger:
                     match = pattern.search(fragment)
                     if match:
                         matches.append((slot, match))
-                if not matches:
+                if not matches or (len(fragment.split()) <= 16 and _REACTION_ONLY.search(fragment)):
                     continue
                 subject = _subject_for(fragment, turn.speaker, known_speakers)
                 for slot, match in matches:
@@ -371,7 +500,7 @@ def compile_state_ledger(conversation: Conversation) -> StateLedger:
     for entry in raw_entries:
         canonical = _canonical(entry.value)
         if entry.chain_key is None:
-            tokens = frozenset(canonical.split())
+            tokens = _multi_value_tokens(entry.slot, canonical)
             duplicate = False
             for prior_tokens in seen_multi.get((entry.subject.casefold(), entry.slot), ()):
                 if not tokens or not prior_tokens:

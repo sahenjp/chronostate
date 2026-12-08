@@ -20,7 +20,7 @@ from memsearch.engine.field import (
     poisson_bits,
     weighted_query_atoms,
 )
-from memsearch.engine.state_ledger import detect_query_slots
+from memsearch.engine.state_ledger import detect_query_slots, ensure_state_ledger
 from memsearch.engine.stance import (
     is_assistant_recall_query,
     is_first_person_query,
@@ -307,7 +307,7 @@ def score_wavefront(
 
     query_slots = detect_query_slots(query)
     state_resonance = [0.0] * index.turn_count
-    ledger = index.state_ledger
+    ledger = ensure_state_ledger(index) if query_slots else None
     if query_slots and ledger is not None:
         for i, record in enumerate(index.records):
             entries = tuple(entry for entry in ledger.entries_for_turn(i) if entry.slot in query_slots)

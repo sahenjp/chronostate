@@ -4,7 +4,7 @@ import json
 
 from memsearch.eval.bm25_baseline import BM25BaselineRetriever
 from memsearch.engine.packer import format_context
-from memsearch.eval.datasets import load_locomo, locomo_conversation, longmemeval_example
+from memsearch.eval.datasets import iter_longmemeval_streaming, load_locomo, locomo_conversation, longmemeval_example
 from memsearch.eval.metrics import (
     TokenCounter,
     any_hit_recall,
@@ -248,3 +248,143 @@ def test_native_session_recall_includes_sessions_without_annotated_turns():
     assert row["gold_turn_ids"] == ["park:1"]
     assert row["gold_session_ids"] == ["museum", "park"]
     assert row["session_all_recall"] == 1.0
+
+
+def test_iter_longmemeval_streaming_reads_multichunk_nested_unicode_rows(tmp_path):
+    payload = [
+        {
+            "question_id": "escaped",
+            "text": "He said \\\"multi-chunk\\\" then smiled ☃",
+            "nested": {"items": [1, {"inner": "} ] \\"}, None]},
+        },
+        {"question_id": "unicode-雪", "nested": [{"a": "[{\\"}]},
+    ]
+    path = tmp_path / "longmemeval_m_cleaned.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    assert list(iter_longmemeval_streaming(path, chunk_size=17)) == payload
+
+
+def test_iter_longmemeval_streaming_handles_empty_and_whitespace_arrays(tmp_path):
+    path = tmp_path / "empty.json"
+    path.write_text("  \n [ \n ]  \n", encoding="utf-8")
+    assert list(iter_longmemeval_streaming(path, chunk_size=3)) == []
+
+
+def test_metric_summary_reports_elapsed_ms_percentiles():
+    base = {
+        "category": "x",
+        "strict_all_recall": 1.0,
+        "mean_turn_recall": 1.0,
+        "any_hit_recall": 1.0,
+        "session_all_recall": 1.0,
+        "used_tokens": 1,
+        "retrieved_turns": 1,
+        "gold_turns": 1,
+        "is_abstention": False,
+    }
+    rows = [dict(base, elapsed_ms=float(ms)) for ms in range(1, 101)]
+    latency = summarize(rows, "longmemeval_m")["overall"]["elapsed_ms"]
+    assert latency["mean_ms"] == 50.5
+    assert latency["p50_ms"] == 50.0
+    assert latency["p95_ms"] == 95.0
+
+
+def test_longmemeval_m_examples_stream_with_benchmark_identity(tmp_path):
+    payload = [{
+        "question_id": "m-1",
+        "question_type": "multi-session",
+        "question": "What changed?",
+        "question_date": "2023/05/30 (Tue) 23:40",
+        "answer": "the job",
+        "answer_session_ids": ["s1"],
+        "haystack_dates": ["2023/05/20 (Sat) 02:21"],
+        "haystack_session_ids": ["s1"],
+        "haystack_sessions": [[{"role": "user", "content": "I changed jobs", "has_answer": True}]],
+    }]
+    path = tmp_path / "longmemeval_m_cleaned.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    from memsearch.eval.datasets import iter_longmemeval_examples
+
+    examples = iter_longmemeval_examples(path, chunk_size=11)
+    first = next(examples)
+    assert first.question.benchmark == "longmemeval_m"
+    assert first.conversation.metadata["benchmark"] == "longmemeval_m"
+    assert first.question.evidence_turn_ids == ("s1:1",)
+
+
+def test_longmemeval_m_workers_are_capped_for_memory_bounded_evaluation():
+    from memsearch.eval.runner import memory_bounded_workers
+
+    assert memory_bounded_workers("longmemeval_m", 16) <= 2
+    assert memory_bounded_workers("longmemeval_m", 1) == 1
+    assert memory_bounded_workers("longmemeval_s", 16) == 16
+
+
+def test_evaluate_streaming_examples_accepts_one_pass_iterator_and_preserves_order():
+    from memsearch.eval.runner import evaluate_streaming_examples
+
+    def make_row(qid):
+        return {
+            "question_id": qid,
+            "question_type": "single-session-user",
+            "question": "keyword",
+            "haystack_dates": ["d"],
+            "haystack_session_ids": [f"s-{qid}"],
+            "haystack_sessions": [[{"role": "user", "content": "keyword evidence", "has_answer": True}]],
+        }
+
+    examples = (longmemeval_example(make_row(f"q{i}")) for i in range(3))
+    rows = evaluate_streaming_examples(
+        examples,
+        engine="bm25",
+        unit="session",
+        k1=1.5,
+        b=0.75,
+        budget=500,
+        workers=1,
+        tokenizer="o200k",
+    )
+    assert [row["question_id"] for row in rows] == ["q0", "q1", "q2"]
+    assert all(row["strict_all_recall"] == 1.0 for row in rows)
+
+
+def test_runner_longmemeval_m_streams_and_writes_summary(tmp_path):
+    payload = []
+    for idx in range(2):
+        payload.append({
+            "question_id": f"m-{idx}",
+            "question_type": "single-session-user",
+            "question": "keyword",
+            "question_date": "2023/05/30",
+            "answer": "evidence",
+            "answer_session_ids": [f"s{idx}"],
+            "haystack_dates": ["2023/05/20"],
+            "haystack_session_ids": [f"s{idx}"],
+            "haystack_sessions": [[{"role": "user", "content": "keyword evidence", "has_answer": True}]],
+        })
+    (tmp_path / "longmemeval_m_cleaned.json").write_text(json.dumps(payload), encoding="utf-8")
+    results_dir = tmp_path / "results"
+
+    from memsearch.eval import runner
+
+    rc = runner.main([
+        "--benchmark", "longmemeval_m",
+        "--engine", "bm25",
+        "--unit", "session",
+        "--workers", "1",
+        "--any-budget", "500",
+        "--data-dir", str(tmp_path),
+        "--results-dir", str(results_dir),
+    ])
+    assert rc == 0
+    files = list(results_dir.glob("bm25_longmemeval_m_session_500tok_*.json"))
+    assert len(files) == 1
+    output = json.loads(files[0].read_text())
+    summary = output["benchmarks"]["longmemeval_m"]
+    assert output["dataset_stats"]["longmemeval_m"]["questions"] == 2
+    assert summary["n"] == 2
+    assert summary["overall"]["strict_all_recall"]["mean"] == 1.0
+    assert summary["overall"]["elapsed_ms"]["mean_ms"] >= 0.0
+    assert len(summary["rows"]) == 2

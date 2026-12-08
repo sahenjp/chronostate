@@ -20,6 +20,7 @@ from memsearch.context import (
 )
 from memsearch.engine.features import ConversationIndex, TurnRecord, extract_features, normalize_space
 from memsearch.engine.micro_extract import MIN_EXCERPT_TOKENS, extract_excerpt, speaker_label
+from memsearch.engine.state_ledger import ensure_state_ledger
 from memsearch.engine.temporal import annotate_relative_dates
 from memsearch.engine.wavefront import ScoredTurn, WavefrontResult
 from memsearch.types import Conversation, RetrievalResult, RetrievedTurn, Turn
@@ -812,9 +813,9 @@ def _compiled_state_card(
     budget_tokens: int,
 ) -> str:
     """Render compact grounded state lines strictly from selected evidence turns."""
-    ledger = index.state_ledger
-    if ledger is None or not selected_indices:
+    if not wave.query_slots or not selected_indices:
         return ""
+    ledger = ensure_state_ledger(index)
     selected = set(selected_indices)
     query_entities = _query_entity_tokens(wave.query_weights)
     scored_rows: list[tuple[float, object]] = []
