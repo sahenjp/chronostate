@@ -805,6 +805,13 @@ def _query_entity_tokens(query_weights: dict[str, float]) -> set[str]:
     }
 
 
+_SLOT_QUERY_ATOMS = {
+    "location": {"lex:locat", "pre:locat", "lex:city", "lex:live", "lex:move", "lex:mov"},
+    "occupation_edu": {"lex:job", "lex:work", "lex:career", "lex:occupat", "pre:occup", "lex:education", "lex:study"},
+    "relationship_status": {"lex:relationship", "pre:relat", "lex:marry", "lex:single", "lex:engag", "lex:divorc", "lex:partner"},
+}
+
+
 def _render_state_card(
     index: ConversationIndex,
     wave: WavefrontResult,
@@ -812,7 +819,7 @@ def _render_state_card(
     token_counter,
 ) -> str:
     """Render at most three explicit causal updates from selected evidence turns."""
-    if not wave.query_slots or not selected_indices:
+    if not selected_indices:
         return ""
     ledger = ensure_state_ledger(index)
     selected = set(selected_indices)
@@ -826,7 +833,9 @@ def _render_state_card(
             overlap = extract_features(entry.value).atoms.keys() & wave.query_weights.keys()
             subject_tokens = set(normalize_space(entry.subject).split())
             subject_hit = bool(subject_tokens & query_entities)
-            slot_hit = bool(wave.query_slots and entry.slot in wave.query_slots)
+            slot_hit = bool(wave.query_slots and entry.slot in wave.query_slots) or bool(
+                _SLOT_QUERY_ATOMS.get(entry.slot, frozenset()) & wave.query_weights.keys()
+            )
             if not (slot_hit or overlap or subject_hit):
                 continue
             score = (2.4 if slot_hit else 0.0) + min(2.0, sum(wave.query_weights.get(atom, 0.0) for atom in overlap))

@@ -138,6 +138,11 @@ def test_state_updates_card_emits_cross_session_single_valued_update():
     assert len(card.splitlines()) <= 3
     assert sum(line.startswith("- ") for line in card.splitlines()) <= 3
     assert counter.count(card) <= 90
+    natural_update_query = EvalQuestion("q-natural", "How has Alice's location changed?", "", "x", (), "x")
+    natural = ChronoResonanceRetriever().retrieve(conv, natural_update_query, 1200, counter)
+    assert natural.rendered_context.startswith("[State Updates]\n")
+    natural_card = natural.rendered_context.split("\n\n", 1)[0]
+    assert re.search(r"UPDATED[^\n]*Austin[^\n]*==>[^\n]*Seattle", natural_card)
 
 
 def test_state_updates_card_is_empty_without_cross_session_update():
