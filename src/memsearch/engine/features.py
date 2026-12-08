@@ -323,7 +323,7 @@ def adjacent_indices(index: ConversationIndex, atom: str) -> set[int]:
 
 
 def add_atoms(fs: FeatureSet, atoms: Iterable[str]) -> None:
-    for atom in atoms:
+    for atom in sorted(atoms):
         fs.add(atom, -1)
 
 
@@ -370,7 +370,7 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
                 state_update=state,
             )
             records.append(record)
-            for atom in fs.atoms:
+            for atom in sorted(fs.atoms):
                 df_turn[atom] += 1
                 feature_turns[atom].append(global_index)
                 session_feature_sets[session_pos].add(atom)
@@ -378,7 +378,7 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
             global_index += 1
 
     for atoms in session_feature_sets:
-        for atom in atoms:
+        for atom in sorted(atoms):
             df_session[atom] += 1
 
     turn_pos_in_session = [0] * len(records)

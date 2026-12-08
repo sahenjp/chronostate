@@ -203,7 +203,7 @@ def add_trigger_atoms(
         state_update=state_update,
         self_utterance=self_utterance,
     )
-    for atom, count in atoms.items():
+    for atom, count in sorted(atoms.items()):
         features.add(atom, -1, count)
     return atoms
 
@@ -236,7 +236,7 @@ def active_query_triggers(
     if not (cue or coverage <= low_coverage_threshold):
         return Counter(), cue, coverage
     atoms = trigger_atoms_from_features(query_features, self_utterance=is_self_utterance(query_text))
-    for family in prior_trigger_families(query_text):
+    for family in sorted(prior_trigger_families(query_text)):
         atom = f"trig:{family}"
         if atom not in atoms:
             atoms[atom] = 1

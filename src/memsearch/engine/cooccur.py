@@ -121,9 +121,9 @@ def build_cooccurrence_field(index: ConversationIndex, radius: int = 2, *, max_n
                     target[right] += 1
 
     accrued: dict[int, list[tuple[float, int]]] = defaultdict(list)
-    for left, neighbors in pair_counts.items():
+    for left, neighbors in sorted(pair_counts.items()):
         left_df = ep_df[left]
-        for right, count in neighbors.items():
+        for right, count in sorted(neighbors.items()):
             denominator = left_df * ep_df[right] + 1.0
             pmi = max(0.0, math.log2((count * episode_count) / denominator))
             if pmi >= min_pmi:
@@ -131,7 +131,7 @@ def build_cooccurrence_field(index: ConversationIndex, radius: int = 2, *, max_n
                 accrued[right].append((pmi, left))
 
     neighbors: dict[str, tuple[tuple[str, float], ...]] = {}
-    for atom_id, rows in accrued.items():
+    for atom_id, rows in sorted(accrued.items()):
         rows.sort(key=lambda item: (-item[0], id_atoms[item[1]]))
         atom = id_atoms[atom_id]
         neighbors[atom] = tuple((id_atoms[other], pmi) for pmi, other in rows[:max_neighbors])

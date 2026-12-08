@@ -388,3 +388,29 @@ def test_runner_longmemeval_m_streams_and_writes_summary(tmp_path):
     assert summary["overall"]["strict_all_recall"]["mean"] == 1.0
     assert summary["overall"]["elapsed_ms"]["mean_ms"] >= 0.0
     assert len(summary["rows"]) == 2
+
+
+def test_iter_longmemeval_streaming_rejects_trailing_comma_and_garbage(tmp_path):
+    valid = tmp_path / "valid.json"
+    valid.write_text('[{"a": 1}, {"b": [2, {"c": 3}]}]', encoding="utf-8")
+    assert list(iter_longmemeval_streaming(valid, chunk_size=4)) == [{"a": 1}, {"b": [2, {"c": 3}]}]
+
+    trailing_comma = tmp_path / "trailing-comma.json"
+    trailing_comma.write_text('[{"a": 1},]', encoding="utf-8")
+    for chunk_size in (4, 1024):
+        try:
+            list(iter_longmemeval_streaming(trailing_comma, chunk_size=chunk_size))
+        except ValueError as error:
+            assert "trailing comma" in str(error)
+        else:
+            raise AssertionError("trailing comma was accepted")
+
+    trailing_garbage = tmp_path / "trailing-garbage.json"
+    trailing_garbage.write_text('[{"a": 1}] extra', encoding="utf-8")
+    for chunk_size in (4, 1024):
+        try:
+            list(iter_longmemeval_streaming(trailing_garbage, chunk_size=chunk_size))
+        except ValueError as error:
+            assert "trailing data" in str(error)
+        else:
+            raise AssertionError("trailing garbage was accepted")

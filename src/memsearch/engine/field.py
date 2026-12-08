@@ -51,7 +51,7 @@ def feature_surprisal(atom: str, index: ConversationIndex) -> float:
 
 def weighted_query_atoms(features: FeatureSet, index: ConversationIndex) -> dict[str, float]:
     out: dict[str, float] = {}
-    for atom in features.atoms:
+    for atom in sorted(features.atoms):
         if atom.startswith("epoch_day:"):
             continue
         weight = feature_surprisal(atom, index) * kind_weight(atom)
@@ -63,7 +63,7 @@ def weighted_query_atoms(features: FeatureSet, index: ConversationIndex) -> dict
 def weighted_atoms(atoms: list[str] | tuple[str, ...] | set[str], index: ConversationIndex) -> dict[str, float]:
     return {
         atom: feature_surprisal(atom, index) * kind_weight(atom)
-        for atom in atoms
+        for atom in sorted(atoms)
         if not atom.startswith("epoch_day:") and feature_surprisal(atom, index) > 0.0
     }
 
@@ -81,17 +81,17 @@ class DirectField:
 
 def _span_coherence(record_features: FeatureSet, query_weights: dict[str, float]) -> float:
     weighted_positions: list[tuple[float, list[int]]] = []
-    for atom, weight in query_weights.items():
+    for atom, weight in sorted(query_weights.items()):
         positions = record_features.positions.get(atom)
         if positions:
-            weighted_positions.append((weight, positions))
+            weighted_positions.append((weight, atom, positions))
     if len(weighted_positions) < 2:
         return 0.0
-    weighted_positions.sort(reverse=True, key=lambda item: item[0])
+    weighted_positions.sort(key=lambda item: (-item[0], item[1]))
     best = 0.0
     top = weighted_positions[:8]
-    for i, (w1, p1s) in enumerate(top):
-        for w2, p2s in top[i + 1 :]:
+    for i, (_w1, _a1, p1s) in enumerate(top):
+        for _w2, _a2, p2s in top[i + 1 :]:
             span = min((abs(a - b) for a in p1s[:6] for b in p2s[:6]), default=999)
             if span <= 4:
                 best = max(best, 0.28)
@@ -128,7 +128,7 @@ def compute_direct_field(index: ConversationIndex, query_weights: dict[str, floa
         if atom.startswith("pre:")
     }
 
-    for atom, weight in query_weights.items():
+    for atom, weight in sorted(query_weights.items()):
         postings = index.postings.get(atom, ())
         if not postings:
             continue
@@ -149,7 +149,7 @@ def compute_direct_field(index: ConversationIndex, query_weights: dict[str, floa
             session_wide.update(index.session_records[index.records[source].session_pos])
         session_wide -= exact | adjacent | suppressed
 
-        for i in exact:
+        for i in sorted(exact):
             count = index.records[i].features.atoms.get(atom, 0)
             if not count:
                 continue
@@ -157,13 +157,13 @@ def compute_direct_field(index: ConversationIndex, query_weights: dict[str, floa
             scores[i] += value
             direct_weights[i] += weight
             self_cov[i][atom] = value
-        for i in suppressed:
+        for i in sorted(suppressed):
             self_cov[i][atom] = 0.0
-        for i in adjacent:
+        for i in sorted(adjacent):
             value = weight * BETA_ADJ
             scores[i] += value
             adj_cov[i][atom] = value
-        for i in session_wide:
+        for i in sorted(session_wide):
             value = weight * BETA_SESS
             scores[i] += value
             sess_cov[i][atom] = value
@@ -185,7 +185,7 @@ def compute_direct_field(index: ConversationIndex, query_weights: dict[str, floa
 def coverage_score(counts: Counter[str], weights: dict[str, float]) -> tuple[float, dict[str, float]]:
     raw = 0.0
     detail: dict[str, float] = {}
-    for atom, weight in weights.items():
+    for atom, weight in sorted(weights.items()):
         count = counts.get(atom, 0)
         if count:
             value = weight * poisson_bits(count)

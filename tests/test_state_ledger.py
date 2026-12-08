@@ -309,3 +309,95 @@ def test_compiled_values_do_not_start_with_truncated_auxiliary_or_conjunction_fr
         assert len(entry.value.split()) <= 32
         assert "sounds amazing" not in entry.value.lower()
         assert "congrats on the move" not in entry.value.lower()
+
+
+def test_same_session_changes_never_form_update_chains_or_state_cards():
+    conv = Conversation("same-session-change", (
+        Session("s-one", (
+            Turn("s-one:1", "Alice", "I live in Oslo.", "s-one", 1, "2023-05-08"),
+            Turn("s-one:2", "Alice", "I moved to Bergen now.", "s-one", 2, "2023-05-08"),
+        ), "2023-05-08", 1),
+    ))
+    ledger = compile_state_ledger(conv)
+    locations = [entry for entry in ledger.entries if entry.slot == "location"]
+    assert len(locations) == 2
+    assert all(entry.supersedes_turn_idx is None for entry in locations)
+    q = EvalQuestion("q", "Where does Alice live now?", "", "x", (), "x")
+    result = ChronoResonanceRetriever().retrieve(conv, q, 1200, WordCounter())
+    assert "[State Updates]" not in result.rendered_context
+
+
+def test_transition_lines_render_natural_calendar_dates_not_iso():
+    ledger = compile_state_ledger(ledger_conversation())
+    updated = next(entry for entry in ledger.entries if entry.supersedes_turn_idx is not None)
+    line = ledger.transition_line(updated)
+    assert "8 May 2023" in line
+    assert "2 June 2023" in line
+    assert "2023-05-08" not in line
+    assert "2023-06-02" not in line
+
+
+def test_retrieval_is_deterministic_across_python_hash_seeds():
+    import json
+    import os
+    import subprocess
+    import sys
+
+    program = r'''
+import json
+from memsearch.engine import retrieve_query
+from memsearch.types import Conversation, Session, Turn
+
+class Counter:
+    backend = "words"
+    def count(self, text):
+        return len(text.split())
+
+rows = []
+for session_pos, (sid, stamp, texts) in enumerate((
+    ("s1", "2023-01-29", [
+        "I live in Oslo and work as a counselor.",
+        "I love watercolor painting, hiking, and my cat Luna.",
+        "We talked about pottery, gardens, cameras, and mystery novels.",
+    ]),
+    ("s2", "2023-02-12", [
+        "I moved to Bergen last Friday and started working as a teacher.",
+        "I still enjoy hiking and watercolor painting with friends.",
+    ]),
+    ("s3", "2023-03-20", [
+        "Yesterday I joined a pottery studio and bought a new camera.",
+        "My garden plans include tomatoes beside the hiking club clubhouse.",
+    ]),
+), 1):
+    rows.append(Session(sid, tuple(
+        Turn(f"{sid}:{pos}", "user" if pos % 2 else "Alice", text, sid, pos, stamp)
+        for pos, text in enumerate(texts, 1)
+    ), stamp, session_pos))
+conv = Conversation("hash-determinism", tuple(rows))
+out = []
+for query in (
+    "What activities would Alice enjoy?",
+    "When did Alice move, and how did her job change?",
+    "What camera and pottery studio details are associated with hiking?",
+):
+    result = retrieve_query(conv, query, 1200, Counter(), query_time="2023-03-21")
+    out.append({
+        "context": result.rendered_context,
+        "scores": [[item.turn.id, item.score] for item in result.retrieved],
+        "used": result.used_tokens,
+    })
+print(json.dumps(out, sort_keys=True, separators=(",", ":")))
+'''
+
+    outputs = []
+    for seed in ("1", "99"):
+        env = dict(os.environ, PYTHONHASHSEED=seed)
+        completed = subprocess.run(
+            [sys.executable, "-c", program],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        outputs.append(completed.stdout)
+    assert outputs[0] == outputs[1]

@@ -154,7 +154,20 @@ def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 10
             raise ValueError("streaming LongMemEval input must be a top-level JSON array")
         buffer = buffer[1:]
 
+        def finish_array() -> None:
+            nonlocal buffer
+            buffer = buffer[1:]
+            while True:
+                buffer = buffer.lstrip()
+                while not buffer and not eof and read_chunk():
+                    buffer = buffer.lstrip()
+                if buffer:
+                    raise ValueError("trailing data after streaming LongMemEval array")
+                if eof:
+                    return
+
         expect_value = True
+        saw_value = False
         while True:
             buffer = buffer.lstrip()
             while not buffer and not eof and read_chunk():
@@ -165,9 +178,13 @@ def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 10
                 raise ValueError("unterminated top-level JSON array")
 
             if expect_value and buffer[0] == "]":
+                if saw_value:
+                    raise ValueError("trailing comma in streaming LongMemEval array")
+                finish_array()
                 return
             if not expect_value:
                 if buffer[0] == "]":
+                    finish_array()
                     return
                 if buffer[0] != ",":
                     raise ValueError("expected comma or array end after streaming LongMemEval row")
@@ -189,6 +206,7 @@ def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 10
                 raise ValueError("internal streaming JSON boundary mismatch")
             buffer = buffer[end:]
             expect_value = False
+            saw_value = True
             yield row
 
 

@@ -190,7 +190,7 @@ def harvest_bridge_features(
         merged: Counter[str] = Counter()
         for i in dict.fromkeys(context):
             merged.update(index.records[i].features.atoms)
-        for atom, count in merged.items():
+        for atom, count in sorted(merged.items()):
             if atom in direct.query_weights or atom.startswith("epoch_day:"):
                 continue
             dfs = index.df_session.get(atom, 0)
@@ -223,7 +223,7 @@ def score_wavefront(
 ) -> WavefrontResult:
     query_features = extract_features(query)
     qtemporal = temporal_atoms_for_query(query, query_time)
-    for atom in qtemporal:
+    for atom in sorted(qtemporal):
         if not atom.startswith("epoch_day:"):
             query_features.add(atom, -1)
     query_weights = weighted_query_atoms(query_features, index)
@@ -238,21 +238,21 @@ def score_wavefront(
     if trigger_counts:
         raw_trigger_weights = {
             atom: feature_surprisal(atom, index) * kind_weight(atom) * (0.86 + 0.07 * min(count, 3))
-            for atom, count in trigger_counts.items()
+            for atom, count in sorted(trigger_counts.items())
         }
         # Bound each associative family independently.  A single exact entity or
         # content-word hit remains stronger, while a topically rich turn can
         # accumulate a modest multi-family resonance pulse.
         anticipatory_weights = {
             atom: min(0.62, weight)
-            for atom, weight in raw_trigger_weights.items()
+            for atom, weight in sorted(raw_trigger_weights.items())
             if atom not in query_weights and weight > 0.0
         }
 
     resonance_weights = associative_query_weights(index, query_weights)
-    for atom, weight in anticipatory_weights.items():
+    for atom, weight in sorted(anticipatory_weights.items()):
         bridge_weights[atom] = max(bridge_weights.get(atom, 0.0), weight)
-    for atom, weight in resonance_weights.items():
+    for atom, weight in sorted(resonance_weights.items()):
         bridge_weights[atom] = max(bridge_weights.get(atom, 0.0), weight)
 
     temporal = temporal_query_intent(query)
@@ -273,16 +273,16 @@ def score_wavefront(
     bridge_scores = [0.0] * index.turn_count
     bridge_cov: list[dict[str, float]] = [dict() for _ in range(index.turn_count)]
     if bridge_weights:
-        for atom, weight in bridge_weights.items():
+        for atom, weight in sorted(bridge_weights.items()):
             exact = set(index.postings.get(atom, ()))
-            for i in exact:
+            for i in sorted(exact):
                 count = index.records[i].features.atoms.get(atom, 0)
                 if not count:
                     continue
                 value = weight * poisson_bits(count)
                 bridge_scores[i] += value
                 bridge_cov[i][atom] = value
-            for i in adjacent_indices(index, atom):
+            for i in sorted(adjacent_indices(index, atom)):
                 if i in exact:
                     continue
                 value = weight * 0.38
@@ -298,7 +298,7 @@ def score_wavefront(
 
     queried_speaker_tokens: set[str] = set()
     query_entity_tokens: set[str] = set()
-    for atom in query_weights:
+    for atom in sorted(query_weights):
         if atom.startswith("ent:"):
             tokens = _name_tokens(atom[4:])
             query_entity_tokens.update(tokens)
@@ -330,7 +330,7 @@ def score_wavefront(
                 if entry.supersedes_turn_idx is not None:
                     strength += 0.18
                 overlap = sum(
-                    weight for atom, weight in query_weights.items()
+                    weight for atom, weight in sorted(query_weights.items())
                     if atom in entry.atoms and not atom.startswith("ent:")
                 )
                 strength += min(2.8, 0.30 * overlap)
@@ -361,7 +361,7 @@ def score_wavefront(
         time_overlap = 0.0
         if qdate_atoms:
             turn_atoms = set(record.temporal_atoms) | set(session_atoms_cache[session_pos])
-            for atom in qdate_atoms:
+            for atom in sorted(qdate_atoms):
                 if atom in turn_atoms:
                     time_overlap += _temporal_specificity(atom)
         elif temporal and record.temporal_atoms:
@@ -370,7 +370,7 @@ def score_wavefront(
         speaker_match = bool(queried_speaker_tokens and (speaker_tokens_by_turn[i] & queried_speaker_tokens))
         addressed_match = False
         if queried_speaker_tokens and not speaker_match:
-            for entity in record.features.entities:
+            for entity in sorted(record.features.entities):
                 if _name_tokens(entity) & queried_speaker_tokens:
                     addressed_match = True
                     break

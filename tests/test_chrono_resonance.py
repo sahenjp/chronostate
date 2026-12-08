@@ -907,11 +907,11 @@ def wide_snapshot(budget, long_sessions):
 
 
 @pytest.mark.parametrize(("budget", "long_sessions", "expected"), [
-    (1001, False, "6239afb457fec50af478a9f2a3085fe270a5479bfa9b52d5b38cc2877cc7aa5d"),
-    (2500, False, "304751a63774e8fb3f6a984958fe95b4852b2b96f40f077d3b8e8aa4a125db46"),
-    (2500, True, "8f03b44b9151c01de0dc942aaeb8da6baad2f9d153bec90a836468739f72a473"),
-    (4500, False, "304751a63774e8fb3f6a984958fe95b4852b2b96f40f077d3b8e8aa4a125db46"),
-    (4500, True, "7d8f1fa96bcdbaf27e7046e10b48e49824fd196a01c336a4d2b9002e6b455166"),
+    (1001, False, "0e1bf834d6d3e0e59902f4f126f731b73e9f67c45411846865d5e137044ed5ed"),
+    (2500, False, "efb13481d29302df1ec70b352efcfa2b79446f16aaa9380626a972df050d5af7"),
+    (2500, True, "36e6e561b0fd3f9fcd943f78b0217617093e68dd2f867a2d88538022adebc12e"),
+    (4500, False, "efb13481d29302df1ec70b352efcfa2b79446f16aaa9380626a972df050d5af7"),
+    (4500, True, "bb59c35bba73521c76bb8c9e4b171e9d75b494413c887b11f802246bf36e9970"),
 ])
 def test_wide_budget_matches_bb31359(budget, long_sessions, expected):
     assert wide_snapshot(budget, long_sessions) == expected

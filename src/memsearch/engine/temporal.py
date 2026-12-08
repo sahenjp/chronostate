@@ -190,6 +190,17 @@ def _calendar_day_text(day: date | None) -> str:
     return f"{day.day} {_ENGLISH_MONTHS[day.month]} {day.year:04d}" if day else ""
 
 
+def calendar_day_text_from_iso(iso_day: str | None) -> str | None:
+    """Render an internally stored ISO calendar day as natural English text."""
+    if not iso_day:
+        return None
+    try:
+        day = date.fromisoformat(iso_day)
+    except ValueError:
+        return None
+    return _calendar_day_text(day)
+
+
 def _calendar_month_text(month: date | None) -> str:
     return f"{_ENGLISH_MONTHS[month.month]} {month.year:04d}" if month else ""
 

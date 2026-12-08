@@ -78,7 +78,7 @@ def ensure_token_costs(index: ConversationIndex, token_counter) -> None:
 
 def _coverage_fraction(detail: dict[str, float], weights: dict[str, float]) -> dict[str, float]:
     out: dict[str, float] = {}
-    for atom, value in detail.items():
+    for atom, value in sorted(detail.items()):
         base = weights.get(atom, 0.0)
         if base > 0.0:
             out[atom] = min(1.0, value / base)
@@ -107,13 +107,13 @@ def _marginal_gain_from_fractions(
     residual_bridge: dict[str, float],
 ) -> float:
     gain = 0.0
-    for atom, frac in self_frac.items():
+    for atom, frac in sorted(self_frac.items()):
         gain += residual_query.get(atom, 0.0) * frac
-    for atom, frac in adj_frac.items():
+    for atom, frac in sorted(adj_frac.items()):
         gain += 0.24 * residual_query.get(atom, 0.0) * frac
-    for atom, frac in sess_frac.items():
+    for atom, frac in sorted(sess_frac.items()):
         gain += 0.07 * residual_query.get(atom, 0.0) * frac
-    for atom, frac in bridge_frac.items():
+    for atom, frac in sorted(bridge_frac.items()):
         gain += 0.42 * residual_bridge.get(atom, 0.0) * frac
     return gain
 
@@ -144,17 +144,17 @@ def _decay_residuals(
     bridge_weights: dict[str, float],
 ) -> list[tuple[bool, str, float, float]]:
     events: list[tuple[bool, str, float, float]] = []
-    for atom in scored.self_coverage:
+    for atom in sorted(scored.self_coverage):
         if atom in residual_query:
             old = residual_query[atom]
             residual_query[atom] *= COVERAGE_DECAY
             events.append((False, atom, old, residual_query[atom]))
-    for atom in scored.adjacent_coverage:
+    for atom in sorted(scored.adjacent_coverage):
         if atom in residual_query:
             old = residual_query[atom]
             residual_query[atom] *= 0.82
             events.append((False, atom, old, residual_query[atom]))
-    for atom in scored.bridge_coverage:
+    for atom in sorted(scored.bridge_coverage):
         if atom in residual_bridge:
             old = residual_bridge[atom]
             residual_bridge[atom] *= COVERAGE_DECAY
@@ -498,7 +498,7 @@ def _pack_compact_episodes(
             candidates[index.records[item.index].session_pos].append(item.index)
     rows_by_session = {
         pos: sorted(index.session_records[pos], key=lambda i: (index.records[i].turn.turn_index, i))
-        for pos in candidates.keys() | {index.records[i].session_pos for i in anchors}
+        for pos in sorted(candidates.keys() | {index.records[i].session_pos for i in anchors})
     }
 
     energy = {}
@@ -515,7 +515,7 @@ def _pack_compact_episodes(
         for i in ranked:
             fractions = _fractional_coverages(by_index[i], wave.query_weights, wave.bridge_weights)
             for target, source in zip(maxima, fractions):
-                for atom, fraction in source.items():
+                for atom, fraction in sorted(source.items()):
                     target[atom] = max(target.get(atom, 0.0), fraction)
         coverage[session_pos] = maxima
 
@@ -609,7 +609,7 @@ def _tight_resonance(
 ) -> float:
     record = index.records[item.index]
     role = normalize_space(record.turn.speaker)
-    own_signal = sum(value for atom, value in item.self_coverage.items() if atom not in speaker_atoms)
+    own_signal = sum(value for atom, value in sorted(item.self_coverage.items()) if atom not in speaker_atoms)
     resonance = item.score + 0.62 * own_signal
     if wave.temporal_query and record.temporal_atoms and own_signal:
         resonance += 0.12 * own_signal
@@ -826,11 +826,11 @@ def _render_state_card(
     query_entities = _query_entity_tokens(wave.query_weights)
     scored_rows: list[tuple[float, object]] = []
     seen_lines: set[str] = set()
-    for i in selected:
+    for i in sorted(selected):
         for entry in ledger.entries_for_turn(i):
             if entry.supersedes_turn_idx is None:
                 continue
-            overlap = extract_features(entry.value).atoms.keys() & wave.query_weights.keys()
+            overlap = set(extract_features(entry.value).atoms.keys() & wave.query_weights.keys())
             subject_tokens = set(normalize_space(entry.subject).split())
             subject_hit = bool(subject_tokens & query_entities)
             slot_hit = bool(wave.query_slots and entry.slot in wave.query_slots) or bool(
@@ -838,7 +838,7 @@ def _render_state_card(
             )
             if not (slot_hit or overlap or subject_hit):
                 continue
-            score = (2.4 if slot_hit else 0.0) + min(2.0, sum(wave.query_weights.get(atom, 0.0) for atom in overlap))
+            score = (2.4 if slot_hit else 0.0) + min(2.0, sum(wave.query_weights.get(atom, 0.0) for atom in sorted(overlap)))
             score += (0.55 if subject_hit else 0.0) + (0.35 if entry.is_update else 0.0) + 0.30
             if score <= 0.0:
                 continue
@@ -1016,16 +1016,16 @@ def pack_wavefront(
     }
     term_postings: defaultdict[tuple[bool, str], list[tuple[int, float]]] = defaultdict(list)
     for i, (self_frac, adj_frac, sess_frac, bridge_frac) in coverage_cache.items():
-        for atom, frac in self_frac.items():
+        for atom, frac in sorted(self_frac.items()):
             term_postings[(False, atom)].append((i, frac))
-        for atom, frac in adj_frac.items():
+        for atom, frac in sorted(adj_frac.items()):
             term_postings[(False, atom)].append((i, 0.24 * frac))
-        for atom, frac in sess_frac.items():
+        for atom, frac in sorted(sess_frac.items()):
             term_postings[(False, atom)].append((i, 0.07 * frac))
-        for atom, frac in bridge_frac.items():
+        for atom, frac in sorted(bridge_frac.items()):
             term_postings[(True, atom)].append((i, 0.42 * frac))
     gain_cache = {i: 0.0 for i in ranked}
-    for (is_bridge, atom), rows in term_postings.items():
+    for (is_bridge, atom), rows in sorted(term_postings.items()):
         residual = residual_bridge.get(atom, 0.0) if is_bridge else residual_query.get(atom, 0.0)
         if residual:
             for i, coefficient in rows:

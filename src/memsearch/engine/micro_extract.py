@@ -67,7 +67,7 @@ def _window(text: str, weights: dict[str, float], limit: int, count) -> str:
     hits = [0.0] * len(words)
     features = extract_features(text)
     feature_words = list(_WORD_RE.finditer(text))
-    for atom, weight in weights.items():
+    for atom, weight in sorted(weights.items()):
         for pos in features.positions.get(atom, ()):
             word = bisect_right(starts, feature_words[pos].start()) - 1
             hits[word] += weight
@@ -163,16 +163,16 @@ def extract_excerpt(
 
     weights = {
         atom: 0.42 * weight
-        for atom, weight in wave.bridge_weights.items()
+        for atom, weight in sorted(wave.bridge_weights.items())
     }
-    for atom, weight in wave.query_weights.items():
+    for atom, weight in sorted(wave.query_weights.items()):
         weights[atom] = weights.get(atom, 0.0) + weight
     scale = max(weights.values(), default=1.0)
     # Quantities are compact, high-value evidence atoms in tight contexts.
     # Give them a modest universal extraction prior so duration/count answers
     # are not clipped away merely because their numeric surface form cannot be
     # anticipated lexically by the question.
-    for atom in extract_features(text).atoms:
+    for atom in sorted(extract_features(text).atoms):
         if atom.startswith("num:"):
             weights[atom] = max(weights.get(atom, 0.0), 0.34 * scale)
 

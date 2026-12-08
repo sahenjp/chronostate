@@ -569,7 +569,7 @@ fn japanese() -> BenchResult<()> {
             "recommendation",
             "美咲の趣味に合うおすすめの体験は？",
             &["J1"],
-            &["preference_hobby 陶芸"],
+            &["陶芸"],
         ),
         (
             "multi-hop",

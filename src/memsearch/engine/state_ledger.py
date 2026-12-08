@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 
 from memsearch.engine.features import extract_features
-from memsearch.engine.temporal import RE_TEMPORAL_CANDIDATE, annotate_relative_dates, parse_timestamp, resolve_calendar_atoms
+from memsearch.engine.temporal import RE_TEMPORAL_CANDIDATE, annotate_relative_dates, calendar_day_text_from_iso, parse_timestamp, resolve_calendar_atoms
 from memsearch.types import Conversation
 
 _WORD = re.compile(r"\S+")
@@ -135,13 +135,13 @@ class StateLedger:
         return self.by_turn.get(turn_idx, ())
 
     def transition_line(self, entry: StateEntry) -> str:
-        date_text = entry.event_date or "unknown date"
+        date_text = calendar_day_text_from_iso(entry.event_date) or "unknown date"
         if entry.supersedes_turn_idx is None:
             return f"{entry.subject} | {entry.slot} ({date_text}): {entry.value}"
         previous = next((item for item in self.entries if item.turn_idx == entry.supersedes_turn_idx and item.slot == entry.slot and item.chain_key == entry.chain_key), None)
         if previous is None:
             return f"{entry.subject} | {entry.slot} (UPDATED {date_text}): {entry.value}"
-        old_date = previous.event_date or "unknown date"
+        old_date = calendar_day_text_from_iso(previous.event_date) or "unknown date"
         return (
             f"{entry.subject} | {entry.slot} (UPDATED {old_date} -> {date_text}): "
             f"{previous.value} ==> {entry.value}"
@@ -455,7 +455,7 @@ def compile_state_ledger(conversation: Conversation) -> StateLedger:
                             turn_id=turn.id,
                             is_update=bool(_UPDATE.search(fragment)),
                             chain_key=_chain_key(slot, fragment),
-                            atoms=frozenset(extract_features(annotated).atoms),
+                            atoms=frozenset(sorted(extract_features(annotated).atoms)),
                         )
                     )
 
@@ -486,7 +486,7 @@ def compile_state_ledger(conversation: Conversation) -> StateLedger:
                                         turn_id=turn.id,
                                         is_update=bool(_UPDATE.search(answer)),
                                         chain_key=None,
-                                        atoms=frozenset(extract_features(annotated).atoms),
+                                        atoms=frozenset(sorted(extract_features(annotated).atoms)),
                                     )
                                 )
             turn_idx += 1
@@ -519,10 +519,10 @@ def compile_state_ledger(conversation: Conversation) -> StateLedger:
         previous = latest_chain.get(chain)
         supersedes = None
         if previous is not None and _canonical(previous.value) != canonical:
-            # Explicit transition cues mark revisions.  Location is intrinsically
-            # single-valued, so a distinct later location is a revision even when
-            # the speaker omits words such as "now".
-            if entry.is_update or entry.slot == "location" or entry.session_pos != previous.session_pos:
+            # Updates are causal only across session boundaries.  Two utterances
+            # in the same session are one discourse state, not a world-state
+            # revision, even when they contain explicit change cues.
+            if entry.session_pos != previous.session_pos:
                 supersedes = previous.turn_idx
         updated = StateEntry(
             subject=entry.subject,

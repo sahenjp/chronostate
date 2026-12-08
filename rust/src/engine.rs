@@ -313,6 +313,7 @@ impl ChronoStateEngine {
 
         let slots = self.ledger.record(
             id,
+            session,
             speaker,
             turn.date,
             state_ledger::extract(&turn.text, turn.date),
@@ -398,13 +399,23 @@ impl ChronoStateEngine {
         ]
     }
 
-    /// Renders speaker state for all known turns up to the supplied calendar date.
+    /// Renders cross-session speaker state updates up to the supplied calendar date.
     pub fn compiled_facts(&self, as_of: Option<Date>) -> String {
-        let lines = self.ledger.lines(&self.speakers, as_of, 0, |_| true);
-        if lines.is_empty() {
+        let header = "[State Updates]";
+        let mut rendered = Vec::new();
+        let mut cost = estimate_tokens(header);
+        for line in self.ledger.lines(&self.speakers, as_of, 0, |_| true) {
+            let line_cost = estimate_tokens(&line) + 1;
+            if rendered.len() >= 2 || cost + line_cost > 90 {
+                break;
+            }
+            rendered.push(line);
+            cost += line_cost;
+        }
+        if rendered.is_empty() {
             String::new()
         } else {
-            format!("[Compiled Facts]\n{}\n", lines.join("\n"))
+            format!("{header}\n{}\n", rendered.join("\n"))
         }
     }
 }
@@ -420,9 +431,11 @@ fn strongest(scores: &[f32], limit: usize) -> Vec<usize> {
     ids
 }
 
-/// Dependency-free budget estimator. ASCII words are split in chunks after
-/// seven letters, digits in groups of three, and non-ASCII characters and
-/// punctuation count individually. A newline takes one unit.
+/// Dependency-free conservative budget estimator. ASCII digits count
+/// individually because modern BPE tokenizers frequently emit one token per
+/// digit. ASCII alphabetic words are bounded at four characters per token,
+/// while non-ASCII characters and punctuation count individually. A newline
+/// takes one unit.
 pub fn estimate_tokens(text: &str) -> usize {
     let mut count = 0;
     let mut offset = 0;
@@ -443,11 +456,7 @@ pub fn estimate_tokens(text: &str) -> usize {
                 offset += 1;
             }
             let length = offset - start;
-            count += if digit {
-                length.div_ceil(3)
-            } else {
-                (length + 2).div_ceil(9)
-            };
+            count += if digit { length } else { length.div_ceil(4) };
             continue;
         }
         if byte == b'\n' || (!byte.is_ascii_whitespace() && byte & 0xc0 != 0x80) {
@@ -578,5 +587,74 @@ mod tests {
             .map(|turn| turn.turn.id.as_str())
             .collect();
         assert_eq!(ids, ["1", "2"]);
+    }
+    #[test]
+    fn state_updates_are_cross_session_only_and_bounded() {
+        let mut engine = ChronoStateEngine::new();
+        engine.append_session([
+            Turn::new(
+                "a1",
+                "same",
+                "Alice",
+                "I lived in Austin.",
+                Date::new(2024, 1, 1),
+            ),
+            Turn::new(
+                "a2",
+                "same",
+                "Alice",
+                "I moved to Seattle.",
+                Date::new(2024, 1, 1),
+            ),
+        ]);
+        assert_eq!(engine.compiled_facts(None), "");
+        engine.append_session([Turn::new(
+            "b1",
+            "next",
+            "Alice",
+            "I moved to Portland.",
+            Date::new(2024, 2, 1),
+        )]);
+        let card = engine.compiled_facts(None);
+        assert!(card.starts_with(
+            "[State Updates]
+"
+        ));
+        assert!(card.contains("Seattle ==> Portland"));
+        assert!(!card.contains("Austin ==> Seattle"));
+        assert!(card.lines().count() <= 3);
+        assert!(estimate_tokens(card.trim_end()) <= 90);
+
+        let mut crowded = ChronoStateEngine::new();
+        for (pos, speaker) in ["Alice", "Beth", "Carol"].into_iter().enumerate() {
+            crowded.append_session([Turn::new(
+                format!("old-{pos}"),
+                format!("first-{pos}"),
+                speaker,
+                "I lived in Austin.",
+                Date::new(2024, 1, 1),
+            )]);
+            crowded.append_session([Turn::new(
+                format!("new-{pos}"),
+                format!("second-{pos}"),
+                speaker,
+                "I moved to Portland.",
+                Date::new(2024, 2, 1),
+            )]);
+        }
+        let crowded_card = crowded.compiled_facts(None);
+        assert!(crowded_card.lines().count() <= 3);
+        assert!(estimate_tokens(crowded_card.trim_end()) <= 90);
+    }
+
+    #[test]
+    fn token_estimator_counts_digits_and_words_conservatively() {
+        assert_eq!(estimate_tokens("1234567890"), 10);
+        assert_eq!(estimate_tokens("abcd"), 1);
+        assert_eq!(estimate_tokens("abcde"), 2);
+        assert_eq!(estimate_tokens("supercalifragilistic"), 5);
+        assert!(estimate_tokens("2024-06-03") >= 10);
+        assert_eq!(estimate_tokens("東京"), 2);
+        assert!(estimate_tokens("私は東京に住んでいます。") >= 8);
     }
 }

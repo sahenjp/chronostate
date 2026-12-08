@@ -552,6 +552,7 @@ pub fn extract(text: &str, date: Option<Date>) -> Vec<Proposition> {
 #[derive(Debug)]
 struct Entry {
     turn: usize,
+    session: usize,
     date: Option<Date>,
     value: String,
 }
@@ -565,16 +566,19 @@ impl StateLedger {
     pub(crate) fn record(
         &mut self,
         turn: usize,
+        session: usize,
         speaker: usize,
         date: Option<Date>,
         facts: Vec<Proposition>,
     ) -> u8 {
         let mut slots = 0;
         for Proposition { slot, value } in facts {
-            self.chains
-                .entry((speaker, slot))
-                .or_default()
-                .push(Entry { turn, date, value });
+            self.chains.entry((speaker, slot)).or_default().push(Entry {
+                turn,
+                session,
+                date,
+                value,
+            });
             slots |= slot.mask();
         }
         slots
@@ -587,7 +591,6 @@ impl StateLedger {
         slots: u8,
         includes: impl Fn(usize) -> bool,
     ) -> Vec<String> {
-        use std::fmt::Write;
         let mut groups: Vec<_> = self.chains.iter().collect();
         groups.sort_unstable_by_key(|(key, _)| *key);
         let mut result = Vec::new();
@@ -606,40 +609,48 @@ impl StateLedger {
             if eligible.is_empty() {
                 continue;
             }
-            let mut line = format!("{} {} ", speakers[speaker], slot.name());
-            if slot.single_valued() {
-                eligible.dedup_by(|a, b| a.value.eq_ignore_ascii_case(&b.value));
-                if eligible.len() > 1 {
-                    line.push_str("UPDATED ");
-                }
-                // Keep recent causal links compact while retaining the current state.
-                for (index, entry) in eligible.iter().rev().take(4).rev().enumerate() {
-                    if index != 0 {
-                        line.push_str(" ==> ");
-                    }
-                    line.push_str(&entry.value);
-                }
-            } else {
-                let mut values: Vec<&str> = Vec::new();
-                for entry in eligible.iter().rev() {
-                    if !values
-                        .iter()
-                        .any(|value| entry.value.eq_ignore_ascii_case(value))
-                    {
-                        values.push(&entry.value);
-                    }
-                    if values.len() == 3 {
-                        break;
-                    }
-                }
-                for (index, value) in values.into_iter().rev().enumerate() {
-                    if index != 0 {
-                        line.push_str(" | ");
-                    }
-                    write!(line, "{value}").unwrap();
+            if !slot.single_valued() {
+                continue;
+            }
+            // Collapse each session to its final state first. This makes it
+            // impossible for two utterances from one session to appear as a
+            // world-state transition; only end-of-session states that differ
+            // across distinct sessions are causal updates.
+            let mut latest_by_session: std::collections::BTreeMap<usize, &Entry> =
+                std::collections::BTreeMap::new();
+            for entry in eligible {
+                latest_by_session.insert(entry.session, entry);
+            }
+            let mut session_states: Vec<&Entry> = latest_by_session.into_values().collect();
+            session_states.sort_by_key(|entry| (entry.date, entry.turn));
+            let mut chain: Vec<&Entry> = Vec::new();
+            for entry in session_states {
+                if chain
+                    .last()
+                    .is_none_or(|last: &&Entry| !last.value.eq_ignore_ascii_case(&entry.value))
+                {
+                    chain.push(entry);
                 }
             }
+            let distinct_sessions = chain
+                .iter()
+                .map(|entry| entry.session)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            if chain.len() < 2 || distinct_sessions < 2 {
+                continue;
+            }
+            let mut line = format!("{} {} UPDATED ", speakers[speaker], slot.name());
+            for (index, entry) in chain.iter().rev().take(4).rev().enumerate() {
+                if index != 0 {
+                    line.push_str(" ==> ");
+                }
+                line.push_str(&entry.value);
+            }
             result.push(line);
+            if result.len() == 2 {
+                break;
+            }
         }
         result
     }
@@ -663,7 +674,7 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            ledger.record(turn, speaker, date, extract(text, date));
+            ledger.record(turn, turn, speaker, date, extract(text, date));
         }
         let lines = ledger.lines(&speakers, None, Slot::Location.mask(), |_| true);
         assert_eq!(
@@ -673,10 +684,9 @@ mod tests {
                 "Evan location UPDATED Austin ==> Seattle"
             ]
         );
-        assert_eq!(
-            ledger.lines(&speakers, dates[1], Slot::Location.mask(), |_| true),
-            ["陽子 location 東京", "Evan location Austin"]
-        );
+        assert!(ledger
+            .lines(&speakers, dates[1], Slot::Location.mask(), |_| true)
+            .is_empty());
         assert!(extract(
             "You live in Tokyo. Do I live in Austin? 母は東京に住んでいる。",
             dates[0]

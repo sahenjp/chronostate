@@ -71,11 +71,11 @@ impl<'a> Selection<'a> {
 
 fn header_cost(doc: &IndexedTurn, tight: bool) -> usize {
     let session = if tight {
-        1 + (doc.session + 1).ilog10() as usize / 3 + 1
+        estimate_tokens(&format!("S{}", doc.session + 1))
     } else {
         estimate_tokens(&doc.turn.session_id)
     };
-    10 + session
+    14 + session
 }
 
 struct Coverage {
@@ -557,11 +557,16 @@ pub(super) fn pack<'a>(
             .lines(&engine.speakers, as_of, wave.slots, |id| {
                 selected.chosen[id]
             });
-        let header = "[Compiled Facts]\n";
+        let header = "[State Updates]\n";
         let mut heading_needed = true;
+        let mut card_cost = estimate_tokens(header);
+        let mut card_lines = 1;
         for line in facts {
-            let cost = estimate_tokens(&line)
-                + 1
+            let line_cost = estimate_tokens(&line) + 1;
+            if card_lines >= 3 || card_cost + line_cost > 90 {
+                break;
+            }
+            let cost = line_cost
                 + if heading_needed {
                     estimate_tokens(header)
                 } else {
@@ -574,6 +579,8 @@ pub(super) fn pack<'a>(
                 }
                 writeln!(context, "{line}").unwrap();
                 used += cost;
+                card_cost += line_cost;
+                card_lines += 1;
             }
         }
     }
