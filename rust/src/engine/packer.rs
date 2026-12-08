@@ -551,37 +551,17 @@ pub(super) fn pack<'a>(
             used += cost;
         }
     }
-    if wave.slots != 0 && budget - used >= 10 {
+    if wave.slots != 0 && budget.saturating_sub(used) >= 10 {
         let facts = engine
             .ledger
             .lines(&engine.speakers, as_of, wave.slots, |id| {
                 selected.chosen[id]
             });
-        let header = "[State Updates]\n";
-        let mut heading_needed = true;
-        let mut card_cost = estimate_tokens(header);
-        let mut card_lines = 1;
-        for line in facts {
-            let line_cost = estimate_tokens(&line) + 1;
-            if card_lines >= 3 || card_cost + line_cost > 90 {
-                break;
-            }
-            let cost = line_cost
-                + if heading_needed {
-                    estimate_tokens(header)
-                } else {
-                    0
-                };
-            if used + cost <= budget {
-                if heading_needed {
-                    context.push_str(header);
-                    heading_needed = false;
-                }
-                writeln!(context, "{line}").unwrap();
-                used += cost;
-                card_cost += line_cost;
-                card_lines += 1;
-            }
+        let card = state_update_card(facts, budget.saturating_sub(used).min(90));
+        let card_cost = estimate_tokens(&card);
+        if !card.is_empty() && card_cost <= 90 && used + card_cost <= budget {
+            context.push_str(&card);
+            used += card_cost;
         }
     }
     let turns = selected

@@ -147,9 +147,9 @@ def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 10
             return bool(tail)
 
         read_chunk()
-        buffer = buffer.lstrip()
+        buffer = buffer.lstrip(" \t\r\n")
         while not buffer and not eof and read_chunk():
-            buffer = buffer.lstrip()
+            buffer = buffer.lstrip(" \t\r\n")
         if not buffer or buffer[0] != "[":
             raise ValueError("streaming LongMemEval input must be a top-level JSON array")
         buffer = buffer[1:]
@@ -158,9 +158,9 @@ def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 10
             nonlocal buffer
             buffer = buffer[1:]
             while True:
-                buffer = buffer.lstrip()
+                buffer = buffer.lstrip(" \t\r\n")
                 while not buffer and not eof and read_chunk():
-                    buffer = buffer.lstrip()
+                    buffer = buffer.lstrip(" \t\r\n")
                 if buffer:
                     raise ValueError("trailing data after streaming LongMemEval array")
                 if eof:
@@ -169,9 +169,9 @@ def iter_longmemeval_streaming(path: str | Path, chunk_size: int = 4 * 1024 * 10
         expect_value = True
         saw_value = False
         while True:
-            buffer = buffer.lstrip()
+            buffer = buffer.lstrip(" \t\r\n")
             while not buffer and not eof and read_chunk():
-                buffer = buffer.lstrip()
+                buffer = buffer.lstrip(" \t\r\n")
             if not buffer:
                 if expect_value:
                     raise ValueError("unexpected end of streaming LongMemEval input")

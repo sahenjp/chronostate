@@ -401,22 +401,29 @@ impl ChronoStateEngine {
 
     /// Renders cross-session speaker state updates up to the supplied calendar date.
     pub fn compiled_facts(&self, as_of: Option<Date>) -> String {
-        let header = "[State Updates]";
-        let mut rendered = Vec::new();
-        let mut cost = estimate_tokens(header);
-        for line in self.ledger.lines(&self.speakers, as_of, 0, |_| true) {
-            let line_cost = estimate_tokens(&line) + 1;
-            if rendered.len() >= 2 || cost + line_cost > 90 {
-                break;
-            }
-            rendered.push(line);
-            cost += line_cost;
+        state_update_card(self.ledger.lines(&self.speakers, as_of, 0, |_| true), 90)
+    }
+}
+
+fn state_update_card(lines: Vec<String>, token_budget: usize) -> String {
+    let mut card = "[State Updates]\n".to_owned();
+    let mut accepted = false;
+    for line in lines {
+        if card.lines().count() >= 3 {
+            break;
         }
-        if rendered.is_empty() {
-            String::new()
-        } else {
-            format!("{header}\n{}\n", rendered.join("\n"))
+        let candidate_card = format!("{card}{line}\n");
+        let card_cost = estimate_tokens(&candidate_card);
+        if card_cost > 90 || card_cost > token_budget {
+            break;
         }
+        card = candidate_card;
+        accepted = true;
+    }
+    if accepted {
+        card
+    } else {
+        String::new()
     }
 }
 
@@ -433,9 +440,12 @@ fn strongest(scores: &[f32], limit: usize) -> Vec<usize> {
 
 /// Dependency-free conservative budget estimator. ASCII digits count
 /// individually because modern BPE tokenizers frequently emit one token per
-/// digit. ASCII alphabetic words are bounded at four characters per token,
-/// while non-ASCII characters and punctuation count individually. A newline
-/// takes one unit.
+/// digit. Lowercase ASCII words are bounded at four characters per token,
+/// while uppercase or mixed-case runs are split at case transitions and
+/// uppercase runs use three characters per two tokens. Three- and four-byte
+/// UTF-8 characters count as two tokens because rare CJK codepoints often
+/// exceed one BPE token per character. Other punctuation and non-ASCII
+/// characters count individually. A newline takes one unit.
 pub fn estimate_tokens(text: &str) -> usize {
     let mut count = 0;
     let mut offset = 0;
@@ -445,21 +455,32 @@ pub fn estimate_tokens(text: &str) -> usize {
         if byte.is_ascii_alphabetic() || byte.is_ascii_digit() {
             let start = offset;
             let digit = byte.is_ascii_digit();
+            let uppercase = byte.is_ascii_uppercase();
             offset += 1;
             while offset < bytes.len()
                 && if digit {
                     bytes[offset].is_ascii_digit()
+                } else if uppercase {
+                    bytes[offset].is_ascii_uppercase()
                 } else {
-                    bytes[offset].is_ascii_alphabetic()
+                    bytes[offset].is_ascii_lowercase()
                 }
             {
                 offset += 1;
             }
             let length = offset - start;
-            count += if digit { length } else { length.div_ceil(4) };
+            count += if digit {
+                length
+            } else if uppercase {
+                (2 * length).div_ceil(3)
+            } else {
+                length.div_ceil(4)
+            };
             continue;
         }
-        if byte == b'\n' || (!byte.is_ascii_whitespace() && byte & 0xc0 != 0x80) {
+        if byte >= 0xe0 {
+            count += 2;
+        } else if byte == b'\n' || (!byte.is_ascii_whitespace() && byte & 0xc0 != 0x80) {
             count += 1;
         }
         offset += 1;
@@ -648,13 +669,63 @@ mod tests {
     }
 
     #[test]
+    fn newline_in_speaker_names_cannot_expand_state_update_cards() {
+        let mut engine = ChronoStateEngine::new();
+        engine.append_session([Turn::new(
+            "old",
+            "first",
+            "Alice\nMallory",
+            "I lived in Austin.",
+            Date::new(2024, 1, 1),
+        )]);
+        engine.append_session([Turn::new(
+            "new",
+            "second",
+            "Alice\nMallory",
+            "I moved to Portland.",
+            Date::new(2024, 2, 1),
+        )]);
+
+        let card = engine.compiled_facts(None);
+        assert!(card.contains("Alice Mallory location UPDATED Austin ==> Portland"));
+        assert!(card.lines().count() <= 3);
+        assert!(estimate_tokens(&card) <= 90);
+    }
+
+    #[test]
+    fn state_update_card_measures_exact_rendered_boundary() {
+        let mut widest = None;
+        for width in 0..200 {
+            let line = format!("Alice location UPDATED {} ==> Portland", "1".repeat(width));
+            let card = state_update_card(vec![line], 90);
+            if card.is_empty() {
+                break;
+            }
+            widest = Some(card);
+        }
+        let card = widest.expect("a short state-update card must fit");
+        assert_eq!(estimate_tokens(&card), 90);
+        assert!(card.lines().count() <= 3);
+
+        let boundary_line = card
+            .lines()
+            .nth(1)
+            .expect("the fitted card contains one update line")
+            .to_owned()
+            + "1";
+        assert!(state_update_card(vec![boundary_line], 90).is_empty());
+    }
+
+    #[test]
     fn token_estimator_counts_digits_and_words_conservatively() {
         assert_eq!(estimate_tokens("1234567890"), 10);
         assert_eq!(estimate_tokens("abcd"), 1);
         assert_eq!(estimate_tokens("abcde"), 2);
         assert_eq!(estimate_tokens("supercalifragilistic"), 5);
         assert!(estimate_tokens("2024-06-03") >= 10);
-        assert_eq!(estimate_tokens("東京"), 2);
+        assert_eq!(estimate_tokens("東京"), 4);
         assert!(estimate_tokens("私は東京に住んでいます。") >= 8);
+        assert!(estimate_tokens("AB12CD") >= 4);
+        assert!(estimate_tokens("aBaBaBaB") >= 6);
     }
 }

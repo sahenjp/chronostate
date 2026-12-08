@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from memsearch.eval.bm25_baseline import BM25BaselineRetriever
 from memsearch.engine.packer import format_context
 from memsearch.eval.datasets import iter_longmemeval_streaming, load_locomo, locomo_conversation, longmemeval_example
@@ -269,6 +271,26 @@ def test_iter_longmemeval_streaming_handles_empty_and_whitespace_arrays(tmp_path
     path = tmp_path / "empty.json"
     path.write_text("  \n [ \n ]  \n", encoding="utf-8")
     assert list(iter_longmemeval_streaming(path, chunk_size=3)) == []
+
+
+@pytest.mark.parametrize("whitespace", ["\u00a0", "\u000b"])
+@pytest.mark.parametrize("chunk_size", [None, 1, 4])
+def test_iter_longmemeval_streaming_rejects_non_json_whitespace(tmp_path, whitespace, chunk_size):
+    path = tmp_path / "bad-whitespace.json"
+    path.write_text("[]" + whitespace, encoding="utf-8")
+    kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
+    with pytest.raises(ValueError, match="trailing data"):
+        list(iter_longmemeval_streaming(path, **kwargs))
+
+
+@pytest.mark.parametrize("whitespace", ["\u00a0", "\u000b"])
+@pytest.mark.parametrize("chunk_size", [None, 1, 4])
+def test_iter_longmemeval_streaming_rejects_non_json_whitespace_inside_array(tmp_path, whitespace, chunk_size):
+    path = tmp_path / "bad-inner-whitespace.json"
+    path.write_text("[{}" + whitespace + "{}]", encoding="utf-8")
+    kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
+    with pytest.raises(ValueError):
+        list(iter_longmemeval_streaming(path, **kwargs))
 
 
 def test_metric_summary_reports_elapsed_ms_percentiles():

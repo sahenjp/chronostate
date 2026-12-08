@@ -549,6 +549,23 @@ pub fn extract(text: &str, date: Option<Date>) -> Vec<Proposition> {
     result
 }
 
+fn inline_state_text(text: &str) -> String {
+    let mut inlined = String::with_capacity(text.len());
+    let mut line_break = false;
+    for ch in text.chars() {
+        if matches!(ch, '\r' | '\n') {
+            if !line_break {
+                inlined.push(' ');
+            }
+            line_break = true;
+        } else {
+            inlined.push(ch);
+            line_break = false;
+        }
+    }
+    inlined
+}
+
 #[derive(Debug)]
 struct Entry {
     turn: usize,
@@ -640,12 +657,16 @@ impl StateLedger {
             if chain.len() < 2 || distinct_sessions < 2 {
                 continue;
             }
-            let mut line = format!("{} {} UPDATED ", speakers[speaker], slot.name());
+            let mut line = format!(
+                "{} {} UPDATED ",
+                inline_state_text(&speakers[speaker]),
+                slot.name()
+            );
             for (index, entry) in chain.iter().rev().take(4).rev().enumerate() {
                 if index != 0 {
                     line.push_str(" ==> ");
                 }
-                line.push_str(&entry.value);
+                line.push_str(&inline_state_text(&entry.value));
             }
             result.push(line);
             if result.len() == 2 {
@@ -721,5 +742,38 @@ mod tests {
                 Slot::PossessionMedia
             ]
         );
+    }
+
+    #[test]
+    fn update_lines_never_embed_newlines_from_speakers_or_values() {
+        let speakers = ["Alice\nMallory".to_owned()];
+        let mut ledger = StateLedger::default();
+        ledger.record(
+            0,
+            0,
+            0,
+            Date::new(2024, 1, 1),
+            vec![Proposition {
+                slot: Slot::Location,
+                value: "Austin\nTexas".to_owned(),
+            }],
+        );
+        ledger.record(
+            1,
+            1,
+            0,
+            Date::new(2024, 2, 1),
+            vec![Proposition {
+                slot: Slot::Location,
+                value: "Seattle\r\nWashington".to_owned(),
+            }],
+        );
+
+        let lines = ledger.lines(&speakers, None, Slot::Location.mask(), |_| true);
+        assert_eq!(
+            lines,
+            ["Alice Mallory location UPDATED Austin Texas ==> Seattle Washington"]
+        );
+        assert!(!lines.iter().any(|line| line.contains(['\r', '\n'])));
     }
 }
