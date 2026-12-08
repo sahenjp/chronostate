@@ -9,3 +9,8 @@ reference/
 *.egg-info/
 
 models/
+
+# Symlinked read-only assets
+.deps
+data
+models

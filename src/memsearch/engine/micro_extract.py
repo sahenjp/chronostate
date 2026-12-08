@@ -151,6 +151,13 @@ def extract_excerpt(
     for atom, weight in wave.query_weights.items():
         weights[atom] = weights.get(atom, 0.0) + weight
     scale = max(weights.values(), default=1.0)
+    # Quantities are compact, high-value evidence atoms in tight contexts.
+    # Give them a modest universal extraction prior so duration/count answers
+    # are not clipped away merely because their numeric surface form cannot be
+    # anticipated lexically by the question.
+    for atom in extract_features(text).atoms:
+        if atom.startswith("num:"):
+            weights[atom] = max(weights.get(atom, 0.0), 0.34 * scale)
 
     def strength(body: str) -> float:
         body_atoms = atoms(body)
@@ -191,7 +198,8 @@ def extract_excerpt(
                         neighbors.append((scores[other], combined))
             if neighbors:
                 body = max(neighbors)[1]
-        if count(body) >= MIN_EXCERPT_TOKENS and _CONTENT.search(body):
+        compact_atomic = body.startswith("[") and signals[pos] > 0.0 and count(body) >= 4
+        if (count(body) >= MIN_EXCERPT_TOKENS or compact_atomic) and _CONTENT.search(body):
             return Excerpt(body, atoms(body))
 
     # Several adjacent short statements can still form one substantive excerpt.

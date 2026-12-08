@@ -16,6 +16,7 @@ KIND_WEIGHTS = {
     "season": 1.45,
     "num": 1.75,
     "bi": 1.35,
+    "trig": 0.55,
     "lex": 1.00,
     "pre": 0.45,
 }

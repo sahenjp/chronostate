@@ -7,6 +7,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import timezone
 
+from memsearch.engine.anticipation import active_query_triggers
+from memsearch.engine.cooccur import associative_query_weights
 from memsearch.engine.features import ConversationIndex, adjacent_indices, extract_features, normalize_space
 from memsearch.engine.field import (
     DirectField,
@@ -54,6 +56,8 @@ class WavefrontResult:
     first_person_query: bool
     assistant_recall_query: bool
     query_temporal_atoms: frozenset[str]
+    anticipatory_weights: dict[str, float] | None = None
+    associative_weights: dict[str, float] | None = None
 
 
 def _session_day_atoms(timestamp: str | None) -> frozenset[str]:
@@ -214,6 +218,30 @@ def score_wavefront(
     seeds = _select_seed_indices(direct, index)
     bridge_weights = harvest_bridge_features(index, direct, seeds)
 
+    trigger_counts, _anticipation_cue, _direct_coverage = active_query_triggers(
+        query_features, index, query_text=query,
+    )
+    anticipatory_weights: dict[str, float] = {}
+    if trigger_counts:
+        raw_trigger_weights = {
+            atom: feature_surprisal(atom, index) * kind_weight(atom) * (0.86 + 0.07 * min(count, 3))
+            for atom, count in trigger_counts.items()
+        }
+        # Bound each associative family independently.  A single exact entity or
+        # content-word hit remains stronger, while a topically rich turn can
+        # accumulate a modest multi-family resonance pulse.
+        anticipatory_weights = {
+            atom: min(0.62, weight)
+            for atom, weight in raw_trigger_weights.items()
+            if atom not in query_weights and weight > 0.0
+        }
+
+    resonance_weights = associative_query_weights(index, query_weights)
+    for atom, weight in anticipatory_weights.items():
+        bridge_weights[atom] = max(bridge_weights.get(atom, 0.0), weight)
+    for atom, weight in resonance_weights.items():
+        bridge_weights[atom] = max(bridge_weights.get(atom, 0.0), weight)
+
     temporal = temporal_query_intent(query)
     preference = is_preference_query(query)
     state = is_state_query(query)
@@ -357,4 +385,6 @@ def score_wavefront(
         first_person_query=first_person,
         assistant_recall_query=assistant_recall,
         query_temporal_atoms=qtemporal,
+        anticipatory_weights=anticipatory_weights,
+        associative_weights=resonance_weights,
     )

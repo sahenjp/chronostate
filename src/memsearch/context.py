@@ -34,6 +34,7 @@ def render_sessions(
     render_turn: Callable[[Turn, str | None], str] | None = None,
     separate_excerpts: bool = False,
     render_header: Callable[[int, str | None], str] = session_header,
+    gap_markers: bool = True,
 ) -> str:
     """Render chronological sessions, with optional blocks for separate excerpts."""
     blocks: list[str] = []
@@ -45,7 +46,7 @@ def render_sessions(
                 if separate_excerpts:
                     blocks.append("\n".join(lines))
                     lines = [excerpt_header(session_pos)]
-                else:
+                elif gap_markers:
                     lines.append(GAP_MARKER)
             lines.append(turn.display_text if render_turn is None else render_turn(turn, timestamp))
             previous = turn.turn_index

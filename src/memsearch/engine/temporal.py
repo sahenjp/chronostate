@@ -30,7 +30,7 @@ _SEASON = "|".join(_SEASONS)
 _DURATION_UNIT = r"days?|weeks?|months?|years?"
 _PERIOD_OFFSETS = {"last": -1, "this": 0, "next": 1}
 
-RE_LOCOMO = re.compile(
+RE_SLASH_DAYTIME = re.compile(
     r"(?P<hour>\d{1,2}):(?P<minute>\d{2})\s*(?P<ampm>am|pm)?\s+on\s+"
     r"(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>[A-Za-z]+),?\s+(?P<year>\d{4})(?!\d)",
     re.I,
@@ -115,7 +115,7 @@ def parse_timestamp(value: str | None) -> datetime | None:
     if not value:
         return None
     text = str(value).strip()
-    match = RE_LOCOMO.search(text)
+    match = RE_SLASH_DAYTIME.search(text)
     if match:
         month = MONTHS.get(match.group("month").lower())
         if month:

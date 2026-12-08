@@ -18,7 +18,7 @@ _WORD_RE = re.compile(
     r"[$€£]?\d+(?:,\d{3})*(?:\.\d+)?(?:%| percent)?|[A-Za-z]+(?:['’][A-Za-z]+)?|\d+(?:[/:-]\d+)+",
     re.UNICODE,
 )
-_QUOTED_RE = re.compile(r"[\"'‘“]([^\"'”’\n]{2,120})[\"'”’]")
+_QUOTED_RE = re.compile(r"(?<!\w)[\"'‘“]([^\"'”’\n]{2,120})[\"'”’](?!\w)")
 _SPACE_RE = re.compile(r"\s+")
 
 STOPWORDS = frozenset(
@@ -177,11 +177,6 @@ class FeatureSet:
 
 def _entity_spans(tokens: list[tuple[str, str, int]]) -> list[tuple[str, int]]:
     spans: list[tuple[str, int]] = []
-    capital_elsewhere = {
-        lower
-        for raw, lower, _pos in tokens
-        if raw[:1].isupper() and lower.isalpha()
-    }
     i = 0
     while i < len(tokens):
         raw, lower, pos = tokens[i]
@@ -208,7 +203,7 @@ def _entity_spans(tokens: list[tuple[str, str, int]]) -> list[tuple[str, int]]:
             # normally multiword, recurrently capitalized, quoted, or not in the
             # discourse-opener inventory handled above.
             if len(phrase) > 1 and phrase not in {"i", "the", "a", "an"} and (
-                len(parts) > 1 or (phrase in capital_elsewhere and morphological_root(phrase) not in STOPWORDS)
+                len(parts) > 1 or morphological_root(phrase) not in STOPWORDS
             ):
                 spans.append((phrase, start))
             i = max(j, i + 1)
@@ -300,6 +295,7 @@ class ConversationIndex:
     session_ids: list[str]
     session_header_costs: dict[int, int]
     token_cost_backend: str | None = None
+    cooccurrence_field: object | None = None
 
     @property
     def turn_count(self) -> int:
@@ -352,6 +348,14 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
                 persona_fn, state_fn = stance_functions
                 persona = persona_fn(turn)
                 state = state_fn(turn)
+            from memsearch.engine.anticipation import add_trigger_atoms, is_self_utterance
+
+            add_trigger_atoms(
+                fs,
+                persona_density=persona,
+                state_update=state,
+                self_utterance=is_self_utterance(turn.text),
+            )
             record = TurnRecord(
                 turn=turn,
                 global_index=global_index,
@@ -391,7 +395,7 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
         frozen = frozenset(atoms)
         adjacent_atoms.append(frozen)
 
-    return ConversationIndex(
+    index = ConversationIndex(
         conversation=conversation,
         records=records,
         df_turn=df_turn,
@@ -405,3 +409,7 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
         session_ids=session_ids,
         session_header_costs={},
     )
+    from memsearch.engine.cooccur import build_cooccurrence_field
+
+    index.cooccurrence_field = build_cooccurrence_field(index)
+    return index

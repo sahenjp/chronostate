@@ -653,7 +653,16 @@ def _pack_tight_budget(
     snippets: dict[int, str] = {}
     costs = {}
     coverages = {}
-    target = min(40, 17 + budget_tokens // 65)
+    # Compact dialogues need many independently selectable verbatim atoms.
+    # Tighten smoothly only under candidate pressure; when just a few turns are
+    # plausible, the same budget can retain a fuller source clause.
+    if len(ranked) >= 12:
+        tight_target = 10
+    elif len(ranked) >= 6:
+        tight_target = 13
+    else:
+        tight_target = 18
+    target = min(40, tight_target + max(0, budget_tokens - 600) // 100)
     count = token_counter.count
 
     for i in ranked:
@@ -680,10 +689,14 @@ def _pack_tight_budget(
         scored_excerpt = ScoredTurn(
             i, item.score, item.direct_score, item.bridge_score, item.temporal_score, item.stance_score,
             item.coverage_fraction,
-            {atom: value for atom, value in item.self_coverage.items() if atom in atoms},
+            # Selection scores the evidence turn as a whole, while rendering
+            # remains a compact verbatim window.  Otherwise clipping a long turn
+            # would artificially erase query coverage that was the reason the
+            # turn was chosen in the first place.
+            item.self_coverage,
             item.adjacent_coverage,
             {},
-            {atom: value for atom, value in item.bridge_coverage.items() if atom in atoms},
+            item.bridge_coverage,
         )
         coverages[i] = scored_excerpt
 
@@ -708,6 +721,7 @@ def _pack_tight_budget(
             ),
             render_turn=lambda turn, _: snippets[id(turn)],
             render_header=compact_session_header,
+            gap_markers=False,
         )
 
     def estimated_cost(i: int) -> int:
@@ -729,13 +743,31 @@ def _pack_tight_budget(
         mass[index.records[i].session_pos] += costs[i]
         return True
 
+    peak_resonance = max(resonance.values(), default=0.0)
+    peaks_by_session: dict[int, list[int]] = defaultdict(list)
+    if peak_resonance > 0.0:
+        for i in ranked:
+            if resonance[i] < 0.35 * peak_resonance:
+                continue
+            pos = index.records[i].session_pos
+            turn_pos = index.turn_pos_in_session[i]
+            if len(peaks_by_session[pos]) < 3 and all(abs(turn_pos - other) >= 2 for other in peaks_by_session[pos]):
+                peaks_by_session[pos].append(turn_pos)
+
     def utility(i: int, coverage: bool) -> tuple[float, float, int]:
         pos = index.records[i].session_pos
         cost = estimated_cost(i)
         if coverage:
-            saturation = 1.0 / (1.0 + (mass[pos] / sat_scale) ** 1.35)
+            independent_peaks = max(1, len(peaks_by_session.get(pos, ())))
+            # Token-normalized saturation still applies, but a session with two
+            # or more separated strong peaks is treated as multi-evidence rather
+            # than as redundant mass.  This keeps the second and third peaks
+            # competitive without removing the diminishing-return pressure.
+            effective_mass = mass[pos] / (1.0 + 0.55 * (independent_peaks - 1))
+            saturation = 1.0 / (1.0 + (effective_mass / sat_scale) ** 1.35)
             gain = _marginal_gain_from_fractions(*fractions[i], residual_query, residual_bridge)
-            priority = saturation * (gain + 0.48 * resonance[i]) / (cost ** RHO)
+            multiplicative_boost = 1.0 + 0.10 * (independent_peaks - 1)
+            priority = multiplicative_boost * saturation * (gain + 0.48 * resonance[i]) / (cost ** RHO)
         else:
             priority = resonance[i] / (cost ** FILL_RHO)
         return priority, resonance[i], -i

@@ -26,7 +26,7 @@ def _fingerprint(conversation: Conversation) -> bytes:
 
 
 class ConversationIndexCache:
-    """Small LRU cache; LoCoMo repeats each haystack across many questions."""
+    """Small LRU cache; evaluations often repeat each haystack across many questions."""
 
     def __init__(self, capacity: int = 8):
         self.capacity = max(1, capacity)

@@ -1,0 +1,239 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="866" viewBox="0 0 1360 866" role="img">
+<rect x="0.00" y="0.00" width="1360.00" height="866.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="66.00" y="49.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="31.00" font-weight="700" fill="#1c2024" fill-opacity="1.000" text-anchor="start">Memory retrieval at 500 tokens</text>
+<text x="66.00" y="78.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">Evidence recall (%)  ·  Measured with o200k_base  ·  Higher is better</text>
+<rect x="66.00" y="104.00" width="13.00" height="13.00" fill="#7f8c9b" fill-opacity="1.000" rx="2.50"/>
+<text x="85.00" y="115.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.50" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">BM25</text>
+<rect x="156.00" y="104.00" width="13.00" height="13.00" fill="#c98a3c" fill-opacity="1.000" rx="2.50"/>
+<text x="175.00" y="115.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.50" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">neveremem</text>
+<rect x="280.00" y="104.00" width="13.00" height="13.00" fill="#1f8a70" fill-opacity="1.000" rx="2.50"/>
+<text x="299.00" y="115.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.50" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">ChronoResonance</text>
+<text x="66.00" y="157.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="21.00" font-weight="700" fill="#1c2024" fill-opacity="1.000" text-anchor="start">LoCoMo overall</text>
+<text x="66.00" y="183.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">1,986 questions  ·  1,977 with turn evidence</text>
+<line x1="66.00" y1="423.00" x2="650.00" y2="423.00" stroke="#b6bec6" stroke-width="1.40" stroke-opacity="1.000"/>
+<text x="54.00" y="427.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">0</text>
+<line x1="66.00" y1="384.40" x2="650.00" y2="384.40" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="388.40" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">20</text>
+<line x1="66.00" y1="345.80" x2="650.00" y2="345.80" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="349.80" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">40</text>
+<line x1="66.00" y1="307.20" x2="650.00" y2="307.20" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="311.20" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">60</text>
+<line x1="66.00" y1="268.60" x2="650.00" y2="268.60" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="272.60" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">80</text>
+<line x1="66.00" y1="230.00" x2="650.00" y2="230.00" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="234.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">100</text>
+<rect x="111.33" y="408.65" width="32.00" height="14.35" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="117.58" y="392.65" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="127.33" y="401.65" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">7.4</text>
+<rect x="147.33" y="260.69" width="32.00" height="162.31" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="150.33" y="244.69" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="163.33" y="253.69" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">84.1</text>
+<rect x="183.33" y="268.46" width="32.00" height="154.54" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="186.33" y="252.46" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="199.33" y="261.46" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">80.1</text>
+<text x="163.33" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">TURN</text>
+<rect x="306.00" y="407.15" width="32.00" height="15.85" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="312.25" y="391.15" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="322.00" y="400.15" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">8.2</text>
+<rect x="342.00" y="251.04" width="32.00" height="171.96" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="345.00" y="235.04" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="358.00" y="244.04" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">89.1</text>
+<rect x="378.00" y="258.98" width="32.00" height="164.02" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="381.00" y="242.98" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="394.00" y="251.98" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">85.0</text>
+<text x="358.00" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">MEAN</text>
+<rect x="500.67" y="408.65" width="32.00" height="14.35" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="506.92" y="392.65" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="516.67" y="401.65" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">7.4</text>
+<rect x="536.67" y="257.02" width="32.00" height="165.98" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="539.67" y="241.02" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="552.67" y="250.02" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">86.0</text>
+<rect x="572.67" y="253.33" width="32.00" height="169.67" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="575.67" y="237.33" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="588.67" y="246.33" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">87.9</text>
+<text x="552.67" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">SESSION</text>
+<text x="730.00" y="157.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="21.00" font-weight="700" fill="#1c2024" fill-opacity="1.000" text-anchor="start">LoCoMo by category</text>
+<text x="730.00" y="183.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">TURN recall requires every evidence turn</text>
+<line x1="730.00" y1="423.00" x2="1314.00" y2="423.00" stroke="#b6bec6" stroke-width="1.40" stroke-opacity="1.000"/>
+<text x="718.00" y="427.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">0</text>
+<line x1="730.00" y1="384.40" x2="1314.00" y2="384.40" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="388.40" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">20</text>
+<line x1="730.00" y1="345.80" x2="1314.00" y2="345.80" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="349.80" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">40</text>
+<line x1="730.00" y1="307.20" x2="1314.00" y2="307.20" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="311.20" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">60</text>
+<line x1="730.00" y1="268.60" x2="1314.00" y2="268.60" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="272.60" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">80</text>
+<line x1="730.00" y1="230.00" x2="1314.00" y2="230.00" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="234.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">100</text>
+<rect x="737.84" y="421.63" width="31.04" height="1.37" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="743.61" y="405.63" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="753.36" y="414.63" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">0.7</text>
+<rect x="772.88" y="345.80" width="31.04" height="77.20" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="775.40" y="329.80" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="788.40" y="338.80" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">40.0</text>
+<rect x="807.92" y="359.81" width="31.04" height="63.19" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="810.44" y="343.81" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="823.44" y="352.81" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">32.7</text>
+<text x="788.40" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">C1 MH</text>
+<rect x="854.64" y="403.10" width="31.04" height="19.90" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="857.16" y="387.10" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="870.16" y="396.10" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">10.3</text>
+<rect x="889.68" y="251.23" width="31.04" height="171.77" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="892.20" y="235.23" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="905.20" y="244.23" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">89.0</text>
+<rect x="924.72" y="261.97" width="31.04" height="161.03" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="927.24" y="245.97" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="940.24" y="254.97" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">83.4</text>
+<text x="905.20" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">C2 Temp</text>
+<rect x="971.44" y="407.82" width="31.04" height="15.18" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="977.21" y="391.82" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="986.96" y="400.82" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">7.9</text>
+<rect x="1006.48" y="328.43" width="31.04" height="94.57" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="1009.00" y="312.43" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1022.00" y="321.43" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">49.0</text>
+<rect x="1041.52" y="342.76" width="31.04" height="80.24" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="1044.04" y="326.76" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1057.04" y="335.76" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">41.6</text>
+<text x="1022.00" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">C3 OD</text>
+<rect x="1088.24" y="407.17" width="31.04" height="15.83" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="1094.01" y="391.17" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1103.76" y="400.17" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">8.2</text>
+<rect x="1123.28" y="239.65" width="31.04" height="183.35" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="1125.80" y="223.65" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1138.80" y="232.65" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">95.0</text>
+<rect x="1158.32" y="244.23" width="31.04" height="178.77" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="1160.84" y="228.23" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1173.84" y="237.23" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">92.6</text>
+<text x="1138.80" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">C4 SH</text>
+<rect x="1205.04" y="407.42" width="31.04" height="15.58" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="1210.81" y="391.42" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1220.56" y="400.42" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">8.1</text>
+<rect x="1240.08" y="239.65" width="31.04" height="183.35" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="1242.60" y="223.65" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1255.60" y="232.65" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">95.0</text>
+<rect x="1275.12" y="246.44" width="31.04" height="176.56" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="1277.64" y="230.44" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1290.64" y="239.44" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">91.5</text>
+<text x="1255.60" y="448.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">C5 ADV</text>
+<text x="66.00" y="499.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="21.00" font-weight="700" fill="#1c2024" fill-opacity="1.000" text-anchor="start">LongMemEval-S overall</text>
+<text x="66.00" y="525.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">500 questions  ·  479 with turn evidence</text>
+<line x1="66.00" y1="765.00" x2="650.00" y2="765.00" stroke="#b6bec6" stroke-width="1.40" stroke-opacity="1.000"/>
+<text x="54.00" y="769.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">0</text>
+<line x1="66.00" y1="726.40" x2="650.00" y2="726.40" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="730.40" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">20</text>
+<line x1="66.00" y1="687.80" x2="650.00" y2="687.80" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="691.80" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">40</text>
+<line x1="66.00" y1="649.20" x2="650.00" y2="649.20" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="653.20" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">60</text>
+<line x1="66.00" y1="610.60" x2="650.00" y2="610.60" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="614.60" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">80</text>
+<line x1="66.00" y1="572.00" x2="650.00" y2="572.00" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="54.00" y="576.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">100</text>
+<rect x="111.33" y="762.99" width="32.00" height="2.01" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="117.58" y="746.99" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="127.33" y="755.99" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">1.0</text>
+<rect x="147.33" y="619.48" width="32.00" height="145.52" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="150.33" y="603.48" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="163.33" y="612.48" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">75.4</text>
+<rect x="183.33" y="589.73" width="32.00" height="175.27" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="186.33" y="573.73" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="199.33" y="582.73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">90.8</text>
+<text x="163.33" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">TURN</text>
+<rect x="306.00" y="762.99" width="32.00" height="2.01" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="312.25" y="746.99" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="322.00" y="755.99" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">1.0</text>
+<rect x="342.00" y="605.00" width="32.00" height="160.00" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="345.00" y="589.00" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="358.00" y="598.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">82.9</text>
+<rect x="378.00" y="582.25" width="32.00" height="182.75" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="381.00" y="566.25" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="394.00" y="575.25" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">94.7</text>
+<text x="358.00" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">MEAN</text>
+<rect x="500.67" y="763.07" width="32.00" height="1.93" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="506.92" y="747.07" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="516.67" y="756.07" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">1.0</text>
+<rect x="536.67" y="633.76" width="32.00" height="131.24" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="539.67" y="617.76" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="552.67" y="626.76" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">68.0</text>
+<rect x="572.67" y="585.51" width="32.00" height="179.49" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="575.67" y="569.51" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="588.67" y="578.51" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">93.0</text>
+<text x="552.67" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">SESSION</text>
+<text x="730.00" y="499.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="21.00" font-weight="700" fill="#1c2024" fill-opacity="1.000" text-anchor="start">LongMemEval-S by category</text>
+<text x="730.00" y="525.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">TURN recall requires every evidence turn</text>
+<line x1="730.00" y1="765.00" x2="1314.00" y2="765.00" stroke="#b6bec6" stroke-width="1.40" stroke-opacity="1.000"/>
+<text x="718.00" y="769.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">0</text>
+<line x1="730.00" y1="726.40" x2="1314.00" y2="726.40" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="730.40" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">20</text>
+<line x1="730.00" y1="687.80" x2="1314.00" y2="687.80" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="691.80" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">40</text>
+<line x1="730.00" y1="649.20" x2="1314.00" y2="649.20" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="653.20" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">60</text>
+<line x1="730.00" y1="610.60" x2="1314.00" y2="610.60" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="614.60" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">80</text>
+<line x1="730.00" y1="572.00" x2="1314.00" y2="572.00" stroke="#dfe3e8" stroke-width="1.00" stroke-opacity="1.000"/>
+<text x="718.00" y="576.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="end">100</text>
+<line x1="743.47" y1="765.00" x2="755.47" y2="765.00" stroke="#b6bec6" stroke-width="1.20" stroke-opacity="1.000"/>
+<rect x="739.72" y="749.00" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="749.47" y="758.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">0.0</text>
+<rect x="766.07" y="577.79" width="25.20" height="187.21" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="765.67" y="561.79" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="778.67" y="570.79" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">97.0</text>
+<rect x="795.27" y="575.02" width="25.20" height="189.98" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="794.87" y="559.02" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="807.87" y="568.02" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">98.4</text>
+<text x="778.67" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">SSU</text>
+<rect x="834.20" y="747.77" width="25.20" height="17.23" fill="#7f8c9b" fill-opacity="1.000" rx="2.00"/>
+<rect x="837.05" y="731.77" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="846.80" y="740.77" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">8.9</text>
+<rect x="863.40" y="612.53" width="25.20" height="152.47" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="863.00" y="596.53" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="876.00" y="605.53" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">79.0</text>
+<rect x="892.60" y="572.00" width="25.20" height="193.00" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="888.95" y="556.00" width="32.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="905.20" y="565.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">100.0</text>
+<text x="876.00" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">SSA</text>
+<line x1="938.13" y1="765.00" x2="950.13" y2="765.00" stroke="#b6bec6" stroke-width="1.20" stroke-opacity="1.000"/>
+<rect x="934.38" y="749.00" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="944.13" y="758.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">0.0</text>
+<rect x="960.73" y="649.20" width="25.20" height="115.80" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="960.33" y="633.20" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="973.33" y="642.20" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">60.0</text>
+<rect x="989.93" y="617.03" width="25.20" height="147.97" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="989.53" y="601.03" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1002.53" y="610.03" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">76.7</text>
+<text x="973.33" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">SSP</text>
+<line x1="1035.47" y1="765.00" x2="1047.47" y2="765.00" stroke="#b6bec6" stroke-width="1.20" stroke-opacity="1.000"/>
+<rect x="1031.72" y="749.00" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1041.47" y="758.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">0.0</text>
+<rect x="1058.07" y="645.34" width="25.20" height="119.66" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="1057.67" y="629.34" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1070.67" y="638.34" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">62.0</text>
+<rect x="1087.27" y="604.42" width="25.20" height="160.58" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="1086.87" y="588.42" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1099.87" y="597.42" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">83.2</text>
+<text x="1070.67" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">Multi</text>
+<line x1="1132.80" y1="765.00" x2="1144.80" y2="765.00" stroke="#b6bec6" stroke-width="1.20" stroke-opacity="1.000"/>
+<rect x="1129.05" y="749.00" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1138.80" y="758.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">0.0</text>
+<rect x="1155.40" y="626.04" width="25.20" height="138.96" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="1155.00" y="610.04" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1168.00" y="619.04" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">72.0</text>
+<rect x="1184.60" y="592.47" width="25.20" height="172.53" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="1184.20" y="576.47" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1197.20" y="585.47" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">89.4</text>
+<text x="1168.00" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">Temp</text>
+<line x1="1230.13" y1="765.00" x2="1242.13" y2="765.00" stroke="#b6bec6" stroke-width="1.20" stroke-opacity="1.000"/>
+<rect x="1226.38" y="749.00" width="19.50" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1236.13" y="758.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">0.0</text>
+<rect x="1252.73" y="593.23" width="25.20" height="171.77" fill="#c98a3c" fill-opacity="1.000" rx="2.00"/>
+<rect x="1252.33" y="577.23" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1265.33" y="586.23" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">89.0</text>
+<rect x="1281.93" y="574.68" width="25.20" height="190.32" fill="#1f8a70" fill-opacity="1.000" rx="2.00"/>
+<rect x="1281.53" y="558.68" width="26.00" height="12.00" fill="#ffffff" fill-opacity="1.000"/>
+<text x="1294.53" y="567.68" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">98.6</text>
+<text x="1265.33" y="790.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13.00" font-weight="600" fill="#1c2024" fill-opacity="1.000" text-anchor="middle">KU</text>
+<text x="66.00" y="827.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">BM25 ranks complete sessions. ChronoResonance ranks turns and packs source excerpts.</text>
+<text x="66.00" y="848.00" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.00" font-weight="normal" fill="#6b747d" fill-opacity="1.000" text-anchor="start">neveremem values are from the 500-token reference chart. Its tokenizer was unspecified.</text>
+</svg>
