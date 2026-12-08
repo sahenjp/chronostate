@@ -100,6 +100,8 @@ def morphological_root(word: str) -> str:
         return w
     if w in _IRREGULAR_ROOTS:
         return _IRREGULAR_ROOTS[w]
+    if w == "edu" or w.startswith("educa"):
+        return "education"
     if len(w) <= 3:
         return w
 
@@ -296,6 +298,7 @@ class ConversationIndex:
     session_header_costs: dict[int, int]
     token_cost_backend: str | None = None
     cooccurrence_field: object | None = None
+    state_ledger: object | None = None
 
     @property
     def turn_count(self) -> int:
@@ -412,4 +415,7 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
     from memsearch.engine.cooccur import build_cooccurrence_field
 
     index.cooccurrence_field = build_cooccurrence_field(index)
+    from memsearch.engine.state_ledger import compile_state_ledger
+
+    index.state_ledger = compile_state_ledger(conversation)
     return index

@@ -16,7 +16,10 @@ def compact_session_header(session_pos: int, timestamp: str | None) -> str:
     from memsearch.engine.temporal import parse_timestamp
 
     parsed = parse_timestamp(timestamp)
-    date = f" {parsed.date().isoformat()}" if parsed else ""
+    if parsed:
+        date = f"|{parsed.day} {parsed.strftime('%b')} {parsed.year % 100:02d}"
+    else:
+        date = ""
     return f"[S{session_pos + 1}{date}]"
 
 

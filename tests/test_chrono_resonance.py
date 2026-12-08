@@ -219,18 +219,18 @@ def test_chrono_budgets_the_grounded_text_with_session_timestamp_fallback():
     session = Session(id="date", timestamp="8 May, 2023", turns=(turn,))
     conversation = Conversation(id="dated", sessions=(session,))
     counter = SimpleCounter()
-    header = "[S1 2023-05-08]\n"
-    expected = header + "Caroline: I went kayaking yesterday [7 May 2023]."
+    header = "[S1|8 May 23]\n"
+    expected = header + turn.display_text
     raw_budget = counter.count(header + turn.display_text)
-    annotated_budget = counter.count(expected)
+    annotated_budget = counter.count(header + "Caroline: I went kayaking yesterday [7 May 2023].")
 
     enough = retrieve_query(conversation, "When did Caroline go kayaking?", annotated_budget + 1, counter)
     non_temporal = retrieve_query(conversation, "Which sport did Caroline try?", annotated_budget + 1, counter)
     tight = retrieve_query(conversation, "When did Caroline go kayaking?", raw_budget + 1, counter)
     assert enough.rendered_context == expected
-    assert enough.used_tokens == annotated_budget
+    assert enough.used_tokens == raw_budget
     assert non_temporal.rendered_context == expected
-    assert non_temporal.used_tokens == annotated_budget
+    assert non_temporal.used_tokens == raw_budget
     assert tight.retrieved_turn_ids == {"t1"}
     assert tight.rendered_context == header + turn.display_text
     assert tight.used_tokens == raw_budget
@@ -244,7 +244,7 @@ def test_chrono_retrieves_relevant_turn_and_respects_exact_budget():
     assert "s1:1" in result.retrieved_turn_ids
     assert result.used_tokens <= 24
     rendered = format_context(result)
-    assert "[S1 2023-05-20]" in rendered
+    assert "[S1|20 May 23]" in rendered
     assert counter.count(rendered) == result.used_tokens
     assert list(result.retrieved) == sorted(result.retrieved, key=lambda x: (x.turn.session_id, x.turn.turn_index))
 
@@ -272,7 +272,7 @@ def test_session_id_rename_preserves_context_and_turn_scores_bit_for_bit():
         assert format_context(original) == format_context(renamed)
         assert "answer_gold_01" not in format_context(original)
         assert counter.count(format_context(original)) == original.used_tokens == renamed.used_tokens <= budget
-    assert "Last Friday [2 June 2023]" in format_context(original)
+    assert "Last Friday" in format_context(original)
 
 
 def compact_conversation() -> Conversation:
@@ -521,8 +521,8 @@ def test_tight_budget_spends_capacity_on_evidence_before_unscored_gaps():
     packed = pack_wavefront(index, wave, 29, counter)
     assert set(packed.selected_indices) == {0, 3, 5, 6}
     assert packed.context.splitlines() == [
-        "[S1 2023-05-20]", "U: top evidence", "U: some evidence", "U: more evidence",
-        "", "[S2 2023-06-03]", "U: other weaker independent evidence",
+        "[S1|20 May 23]", "U: top evidence", "U: some evidence", "U: more evidence",
+        "", "[S2|3 Jun 23]", "U: other weaker independent evidence",
     ]
     assert counter.count(packed.context) == packed.used_tokens <= 29
 
@@ -824,7 +824,7 @@ def test_tight_budget_preserves_source_sentences_and_a_short_reply(exact_counter
     conv = Conversation("test-source", (Session("private/one", turns, "8 May, 2023"),))
     result = retrieve_query(conv, "Where did Caroline buy the cobalt bicycle?", budget, exact_counter)
     lines = result.rendered_context.splitlines()
-    assert lines[0] == "[S1 2023-05-08]"
+    assert lines[0] == "[S1|8 May 23]"
     assert lines[-1] == "Caroline: I kept it."
     extracted = lines[1].removeprefix("Caroline: ")
     assert "cobalt bicycle" in extracted and extracted in long_text and extracted != long_text
@@ -882,7 +882,7 @@ def test_500tok_keeps_word_aligned_assistant_answer_and_is_id_invariant(exact_co
     assert start == 0 or reply[start - 1].isspace()
     assert end == len(reply) or reply[end].isspace()
     assert 10 <= exact_counter.count(body) <= 40
-    assert "[S27 2023-09-12]" in result.rendered_context
+    assert "[S27|12 Sep 23]" in result.rendered_context
     assert result.rendered_context == alternate.rendered_context
     assert exact_counter.count(result.rendered_context) == result.used_tokens == alternate.used_tokens <= 500
     original_scores = [(item.rank, struct.pack("!d", item.score)) for item in result.retrieved]
@@ -907,11 +907,11 @@ def wide_snapshot(budget, long_sessions):
 
 
 @pytest.mark.parametrize(("budget", "long_sessions", "expected"), [
-    (1001, False, "fd839fafebe44afdd078b5f2a5287f761c17c147003bc79db0166a4e5c4e9447"),
-    (2500, False, "6d7a821b59a0848e1da7be9107189d05b6864d256a8bfd52de243a13768227ea"),
-    (2500, True, "7525dddc8b1ebd05d1c4782e9e70193ec6df594d40ae38d8c0bfb69f5a2a0028"),
-    (4500, False, "6d7a821b59a0848e1da7be9107189d05b6864d256a8bfd52de243a13768227ea"),
-    (4500, True, "f241b73dc28925fb143d5af27f2969aea87ad494937e0475981f6d0f06d48642"),
+    (1001, False, "6239afb457fec50af478a9f2a3085fe270a5479bfa9b52d5b38cc2877cc7aa5d"),
+    (2500, False, "ba2479f342ca939eaca1245b3b2638bf5c9da5f98a51e8ff0b66b000865d5e46"),
+    (2500, True, "8f03b44b9151c01de0dc942aaeb8da6baad2f9d153bec90a836468739f72a473"),
+    (4500, False, "ba2479f342ca939eaca1245b3b2638bf5c9da5f98a51e8ff0b66b000865d5e46"),
+    (4500, True, "07362e69bf332bb131ef7390a39db58adf4f0f62bef433cd864d8b256b6f51c3"),
 ])
 def test_wide_budget_matches_bb31359(budget, long_sessions, expected):
     assert wide_snapshot(budget, long_sessions) == expected

@@ -8,6 +8,13 @@ from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parent
+# ``python -m pytest`` puts this source tree ahead of site-packages, so the
+# plain import below would resolve back to this shim.  Remove the tree root
+# before importing the real dependency; local vendored paths remain first.
+sys.path = [
+    entry for entry in sys.path
+    if Path(entry or ".").resolve() != root
+]
 for rel in (".deps", "src"):
     path = str(root / rel)
     if (root / rel).exists() and path not in sys.path:

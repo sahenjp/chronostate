@@ -13,7 +13,7 @@ from memsearch.engine.temporal import resolve_calendar_atoms
 from memsearch.engine.wavefront import WavefrontResult
 from memsearch.types import Turn
 
-MIN_EXCERPT_TOKENS = 10
+MIN_EXCERPT_TOKENS = 6
 _CAPTION = re.compile(r"\[(?:Photo:\s*|shared\s+)[^\]\n]+\]", re.IGNORECASE)
 _BOUNDARY = re.compile(r"(?<=[.!?;])\s+|\n+")
 _WORD = re.compile(r"\S+")
@@ -109,6 +109,23 @@ def _window(text: str, weights: dict[str, float], limit: int, count) -> str:
         if not neighbors:
             break
         _, start, end = max(neighbors)
+
+    # Tokenization is granular: one hyphenated or quoted word can cost several
+    # tokens.  If the largest in-target window is below the evidentiary floor,
+    # permit a small deterministic overflow rather than dropping a top-ranked
+    # evidence turn entirely.  Exact rendered-budget accounting happens later.
+    if count(span(start, end)) < MIN_EXCERPT_TOKENS:
+        while start > 0 or end < len(words):
+            neighbors = []
+            if end < len(words) and count(span(start, end + 1)) <= limit + 3:
+                neighbors.append((hits[end], start, end + 1))
+            if start > 0 and count(span(start - 1, end)) <= limit + 3:
+                neighbors.append((hits[start - 1], start - 1, end))
+            if not neighbors:
+                break
+            _, start, end = max(neighbors)
+            if count(span(start, end)) >= MIN_EXCERPT_TOKENS:
+                break
     return span(start, end)
 
 

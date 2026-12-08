@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import re
+import struct
+from dataclasses import replace
+
+from memsearch.engine import ChronoResonanceRetriever, retrieve_query
+from memsearch.engine.state_ledger import compile_state_ledger, detect_query_slots
+from memsearch.types import Conversation, EvalQuestion, Session, Turn
+
+
+class WordCounter:
+    def count(self, text: str) -> int:
+        return len(re.findall(r"\S+", text))
+
+
+def ledger_conversation() -> Conversation:
+    rows = [
+        ("s-one", "2023-05-08", [
+            ("Alice", "Hey! I live in Oslo and work as a counselor."),
+            ("Bob", "That sounds meaningful."),
+            ("Alice", "I love watercolor painting and I adopted a cat named Luna."),
+        ]),
+        ("s-two", "2023-06-03", [
+            ("Alice", "OMG! I moved to Bergen last Friday and started working as a teacher."),
+            ("Bob", "Congrats on the move!"),
+            ("Alice", "I still love watercolor painting, but now I prefer oil painting."),
+        ]),
+    ]
+    sessions = []
+    for sid, stamp, turns in rows:
+        sessions.append(Session(sid, tuple(
+            Turn(f"{sid}:{pos}", speaker, text, sid, pos, stamp)
+            for pos, (speaker, text) in enumerate(turns, 1)
+        ), stamp, len(sessions) + 1))
+    return Conversation("ledger-demo", tuple(sessions))
+
+
+def test_compile_state_ledger_resolves_first_person_and_classifies_slots():
+    ledger = compile_state_ledger(ledger_conversation())
+    entries = ledger.entries
+    assert any(e.subject == "Alice" and e.slot == "location" and "Oslo" in e.value for e in entries)
+    assert any(e.subject == "Alice" and e.slot == "occupation_edu" and "counselor" in e.value for e in entries)
+    assert any(e.subject == "Alice" and e.slot == "preference_hobby" and "watercolor" in e.value for e in entries)
+    assert any(e.subject == "Alice" and e.slot == "family_pets" and "Luna" in e.value for e in entries)
+    location = next(e for e in entries if e.slot == "location" and "Bergen" in e.value)
+    assert location.is_update
+    assert location.event_date == "2023-06-02"
+    assert all(e.turn_id and e.session_pos >= 0 and e.turn_idx >= 0 for e in entries)
+
+
+def test_state_update_chain_links_old_to_new_for_single_valued_slots():
+    ledger = compile_state_ledger(ledger_conversation())
+    moves = [e for e in ledger.entries if e.subject == "Alice" and e.slot == "location"]
+    assert len(moves) >= 2
+    assert moves[-1].supersedes_turn_idx == moves[0].turn_idx
+    line = ledger.transition_line(moves[-1])
+    assert "UPDATED" in line and "==>" in line and "Oslo" in line and "Bergen" in line
+    hobbies = [e for e in ledger.entries if e.subject == "Alice" and e.slot == "preference_hobby" and "watercolor" in e.value]
+    assert len(hobbies) == 1  # repeated stable preferences are deduplicated chronologically
+
+
+def test_detect_query_slots_uses_general_question_intent_only():
+    assert detect_query_slots("Where does she live now?") == frozenset({"location"})
+    assert detect_query_slots("What is my job and where did I study?") == frozenset({"occupation_edu"})
+    assert detect_query_slots("What is his relationship status and does he have kids?") == frozenset({"family_pets"})
+    assert detect_query_slots("What activities would they enjoy?") == frozenset({"preference_hobby"})
+    assert detect_query_slots("Which books has he read or bought?") == frozenset({"possession_media"})
+    assert detect_query_slots("When did she attend the festival?") == frozenset({"event_milestone"})
+    assert not detect_query_slots("What exact words were spoken?")
+
+
+def test_slot_resonance_lifts_matching_subject_state_turn_without_labels():
+    conv = ledger_conversation()
+    counter = WordCounter()
+    result = retrieve_query(conv, "Where does Alice live now?", 500, counter)
+    move_turn = conv.sessions[1].turns[0]
+    assert move_turn.id in result.retrieved_turn_ids
+    assert result.retrieved[0].score > 0
+
+
+def test_compiled_state_card_is_budgeted_grounded_and_disabled_at_tight_budgets():
+    conv = ledger_conversation()
+    counter = WordCounter()
+    q = EvalQuestion("q", "Where does Alice live now?", "", "x", (), "x")
+    wide = ChronoResonanceRetriever().retrieve(conv, q, 1200, counter)
+    assert wide.rendered_context.startswith("[Compiled Facts]\n")
+    card = wide.rendered_context.split("\n\n", 1)[0]
+    assert "location" in card and "Oslo" in card and "Bergen" in card
+    assert counter.count(card) <= min(220, int(0.08 * 1200))
+    assert counter.count(wide.rendered_context) == wide.used_tokens <= 1200
+    selected = wide.retrieved_turn_ids
+    for entry in compile_state_ledger(conv).entries:
+        if entry.value in card:
+            assert conv.turns[entry.turn_idx].id in selected
+    tight = ChronoResonanceRetriever().retrieve(conv, q, 500, counter)
+    assert not tight.rendered_context.startswith("[Compiled Facts]")
+    assert counter.count(tight.rendered_context) == tight.used_tokens <= 500
+
+
+def test_state_ledger_does_not_use_turn_or_conversation_metadata():
+    conv = ledger_conversation()
+    changed = replace(conv, metadata={"private": "noise"}, sessions=tuple(
+        replace(session, metadata={"random": pos}, turns=tuple(
+            replace(turn, has_answer=True, metadata={"answer": "fake", "noise": pos})
+            for turn in session.turns
+        ))
+        for pos, session in enumerate(conv.sessions)
+    ))
+    assert compile_state_ledger(conv) == compile_state_ledger(changed)
+
+
+def test_state_ledger_is_invariant_to_session_id_anonymization():
+    conv = ledger_conversation()
+    renamed = replace(conv, sessions=tuple(
+        replace(session, id=f"匿名-{pos}", turns=tuple(
+            replace(turn, id=f"匿名-{pos}:{turn.turn_index}", session_id=f"匿名-{pos}")
+            for turn in session.turns
+        ))
+        for pos, session in enumerate(conv.sessions)
+    ))
+    original = compile_state_ledger(conv)
+    anonymized = compile_state_ledger(renamed)
+    assert [(e.subject, e.slot, e.value, e.session_pos, e.turn_idx, e.is_update, e.supersedes_turn_idx) for e in original.entries] == [
+        (e.subject, e.slot, e.value, e.session_pos, e.turn_idx, e.is_update, e.supersedes_turn_idx) for e in anonymized.entries
+    ]
+
+
+def test_tight_budget_context_is_verbatim_and_uses_many_evidence_excerpts():
+    conv = ledger_conversation()
+    counter = WordCounter()
+    result = retrieve_query(conv, "Where does Alice live now?", 500, counter)
+    lines = result.rendered_context.splitlines()
+    speakers = {turn.id: turn for turn in conv.turns}
+    evidence_lines = [line for line in lines if line and not line.startswith("[") and line != "..."]
+    assert len(evidence_lines) >= 4
+    for line in evidence_lines:
+        speaker, body = line.split(": ", 1)
+        candidates = [turn for turn in conv.turns if turn.speaker == speaker or {"U": "user", "A": "assistant"}.get(speaker) == turn.speaker]
+        assert any(body in turn.text or body in turn.display_text for turn in candidates)
+    assert counter.count(result.rendered_context) == result.used_tokens <= 500

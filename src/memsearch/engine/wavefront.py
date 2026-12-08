@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import timezone
@@ -19,6 +20,7 @@ from memsearch.engine.field import (
     poisson_bits,
     weighted_query_atoms,
 )
+from memsearch.engine.state_ledger import detect_query_slots
 from memsearch.engine.stance import (
     is_assistant_recall_query,
     is_first_person_query,
@@ -27,6 +29,15 @@ from memsearch.engine.stance import (
     is_state_query,
 )
 from memsearch.engine.temporal import parse_timestamp, resolve_calendar_atoms, temporal_atoms_for_query, temporal_query_intent
+
+_DURATION_QUERY = re.compile(r"\bhow\s+long\b|\b(?:for|since)\s+how\s+(?:much\s+time|long)\b", re.I)
+_DURATION_TEXT = re.compile(
+    r"\b(?:for|since|over|under|in|after)\s+(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|several)\s+"
+    r"(?:day|days|week|weeks|month|months|year|years)\b|"
+    r"\b(?:took|takes|take)\s+(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|several)\s+"
+    r"(?:day|days|week|weeks|month|months|year|years)\b",
+    re.I,
+)
 
 
 @dataclass(slots=True)
@@ -42,6 +53,7 @@ class ScoredTurn:
     adjacent_coverage: dict[str, float]
     session_coverage: dict[str, float]
     bridge_coverage: dict[str, float]
+    state_resonance: float = 0.0
 
 
 @dataclass(slots=True)
@@ -58,6 +70,7 @@ class WavefrontResult:
     query_temporal_atoms: frozenset[str]
     anticipatory_weights: dict[str, float] | None = None
     associative_weights: dict[str, float] | None = None
+    query_slots: frozenset[str] = frozenset()
 
 
 def _session_day_atoms(timestamp: str | None) -> frozenset[str]:
@@ -284,11 +297,59 @@ def score_wavefront(
         speaker_token_inventory.update(tokens)
 
     queried_speaker_tokens: set[str] = set()
+    query_entity_tokens: set[str] = set()
     for atom in query_weights:
         if atom.startswith("ent:"):
             tokens = _name_tokens(atom[4:])
+            query_entity_tokens.update(tokens)
             if tokens & speaker_token_inventory:
                 queried_speaker_tokens.update(tokens)
+
+    query_slots = detect_query_slots(query)
+    state_resonance = [0.0] * index.turn_count
+    ledger = index.state_ledger
+    if query_slots and ledger is not None:
+        for i, record in enumerate(index.records):
+            entries = tuple(entry for entry in ledger.entries_for_turn(i) if entry.slot in query_slots)
+            if not entries:
+                continue
+            pulse = 0.0
+            for entry in entries:
+                subject_tokens = _name_tokens(entry.subject)
+                speaker_side = bool(subject_tokens & speaker_tokens_by_turn[i])
+                explicit_subject = bool(queried_speaker_tokens and subject_tokens & queried_speaker_tokens)
+                entity_subject = bool(query_entity_tokens and subject_tokens & query_entity_tokens)
+                owner_subject = bool(first_person and not queried_speaker_tokens and subject_tokens & speaker_tokens_by_turn[i])
+                if not (explicit_subject or entity_subject or owner_subject or (not query_entity_tokens and speaker_side)):
+                    continue
+                strength = 1.55
+                if explicit_subject or owner_subject:
+                    strength += 0.55
+                if entry.is_update:
+                    strength += 0.28
+                if entry.supersedes_turn_idx is not None:
+                    strength += 0.18
+                overlap = sum(
+                    weight for atom, weight in query_weights.items()
+                    if atom in entry.atoms and not atom.startswith("ent:")
+                )
+                strength += min(2.8, 0.30 * overlap)
+                pulse += strength
+            state_resonance[i] = min(5.4, pulse)
+
+    duration_resonance = [0.0] * index.turn_count
+    if _DURATION_QUERY.search(query):
+        for i, record in enumerate(index.records):
+            if not _DURATION_TEXT.search(record.turn.text):
+                continue
+            pulse = 2.60
+            if queried_speaker_tokens and speaker_tokens_by_turn[i] & queried_speaker_tokens:
+                pulse += 1.00
+            elif first_person and record.turn.speaker.casefold() == "user":
+                pulse += 0.45
+            if record.temporal_atoms:
+                pulse += 0.20
+            duration_resonance[i] = min(3.80, pulse)
 
     base_scores = [0.0] * index.turn_count
     temporal_scores = [0.0] * index.turn_count
@@ -348,7 +409,7 @@ def score_wavefront(
         speaker_identity_floor = 0.85 if speaker_match else (0.28 if addressed_match else 0.0)
         additive_floor = min(0.90, preference_floor + speaker_identity_floor)
 
-        signal = direct.scores[i] + bridge_scores[i] + time_overlap + recency_score
+        signal = direct.scores[i] + bridge_scores[i] + time_overlap + recency_score + state_resonance[i] + duration_resonance[i]
         base = signal * (1.0 + min(0.85, stance_score)) + additive_floor
         base_scores[i] = base
         temporal_scores[i] = time_overlap + recency_score
@@ -370,6 +431,7 @@ def score_wavefront(
                 adjacent_coverage=direct.adjacent_coverage[i],
                 session_coverage=direct.session_coverage[i],
                 bridge_coverage=bridge_cov[i],
+                state_resonance=state_resonance[i],
             )
         )
 
@@ -387,4 +449,5 @@ def score_wavefront(
         query_temporal_atoms=qtemporal,
         anticipatory_weights=anticipatory_weights,
         associative_weights=resonance_weights,
+        query_slots=query_slots,
     )

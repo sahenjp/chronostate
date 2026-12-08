@@ -62,13 +62,17 @@ def _retrieve_with_cache(
     budget_tokens: int,
     token_counter,
     query_time: str | None,
+    include_state_card: bool = True,
 ) -> RetrievalResult:
     if not query.strip() or budget_tokens <= 0:
         return RetrievalResult("", (), budget_tokens, 0, "chrono", "turn", rendered_context="")
     index = cache.get(conversation, getattr(token_counter, "backend", None))
     ensure_token_costs(index, token_counter)
     wave = score_wavefront(index, query, query_time=query_time)
-    packed = pack_wavefront(index, wave, budget_tokens, token_counter, query=query)
+    packed = pack_wavefront(
+        index, wave, budget_tokens, token_counter, query=query,
+        include_state_card=include_state_card and budget_tokens >= 1200,
+    )
     return retrieval_result(conversation, index, packed, budget_tokens, "chrono")
 
 
@@ -78,9 +82,12 @@ def retrieve_query(
     budget_tokens: int,
     token_counter,
     query_time: str | None = None,
+    include_state_card: bool = True,
 ) -> RetrievalResult:
     """Retrieve evidence turns without labels, model calls, or dense vectors."""
-    return _retrieve_with_cache(_DEFAULT_CACHE, conversation, query, budget_tokens, token_counter, query_time)
+    return _retrieve_with_cache(
+        _DEFAULT_CACHE, conversation, query, budget_tokens, token_counter, query_time, include_state_card,
+    )
 
 
 class ChronoResonanceRetriever:
@@ -88,8 +95,9 @@ class ChronoResonanceRetriever:
 
     name = "chrono"
 
-    def __init__(self, cache_capacity: int = 8):
+    def __init__(self, cache_capacity: int = 8, include_state_card: bool = True):
         self.cache = ConversationIndexCache(cache_capacity)
+        self.include_state_card = include_state_card
 
     def retrieve(
         self,
@@ -105,5 +113,6 @@ class ChronoResonanceRetriever:
             budget_tokens,
             token_counter,
             question.metadata.get("question_date"),
+            self.include_state_card,
         )
         return replace(core, question_id=question.id, retriever=self.name)

@@ -18,7 +18,7 @@ from memsearch.context import (
     session_header,
     session_timestamp,
 )
-from memsearch.engine.features import ConversationIndex, TurnRecord, normalize_space
+from memsearch.engine.features import ConversationIndex, TurnRecord, extract_features, normalize_space
 from memsearch.engine.micro_extract import MIN_EXCERPT_TOKENS, extract_excerpt, speaker_label
 from memsearch.engine.temporal import annotate_relative_dates
 from memsearch.engine.wavefront import ScoredTurn, WavefrontResult
@@ -657,11 +657,11 @@ def _pack_tight_budget(
     # Tighten smoothly only under candidate pressure; when just a few turns are
     # plausible, the same budget can retain a fuller source clause.
     if len(ranked) >= 12:
-        tight_target = 10
+        tight_target = 6
     elif len(ranked) >= 6:
-        tight_target = 13
+        tight_target = 10
     else:
-        tight_target = 18
+        tight_target = 16
     target = min(40, tight_target + max(0, budget_tokens - 600) // 100)
     count = token_counter.count
 
@@ -711,7 +711,7 @@ def _pack_tight_budget(
         i: _fractional_coverages(item, wave.query_weights, wave.bridge_weights)
         for i, item in coverages.items()
     }
-    sat_scale = max(70.0, 0.16 * budget_tokens)
+    sat_scale = max(90.0, 0.20 * budget_tokens)
 
     def render(rows: list[int]) -> str:
         return render_sessions(
@@ -747,7 +747,7 @@ def _pack_tight_budget(
     peaks_by_session: dict[int, list[int]] = defaultdict(list)
     if peak_resonance > 0.0:
         for i in ranked:
-            if resonance[i] < 0.35 * peak_resonance:
+            if resonance[i] < 0.28 * peak_resonance:
                 continue
             pos = index.records[i].session_pos
             turn_pos = index.turn_pos_in_session[i]
@@ -788,24 +788,83 @@ def _pack_tight_budget(
             break
         add(i, budget_tokens)
 
-    # Give explicit dates to the strongest excerpts when spare tokens permit.
-    for i in sorted(selected, key=lambda i: (-resonance[i], i))[:GROUNDING_ANCHOR_LIMIT]:
-        row = index.records[i]
-        body = excerpts[i]
-        grounded = annotate_relative_dates(body, row.turn.timestamp or timestamps[row.session_pos])
-        if grounded == body:
-            continue
-        key = id(row.turn)
-        original = snippets[key]
-        snippets[key] = f"{speaker_label(row.turn.speaker)}: {grounded}"
-        trial = render(selected)
-        tokens = count(trial)
-        if tokens <= budget_tokens:
-            context, used = trial, tokens
-        else:
-            snippets[key] = original
-
+    # Tight evidence excerpts stay strictly verbatim; calendar resolution is
+    # available through indexing and wide-context grounding, but is not spliced
+    # into a source substring at this scale.
     return PackedContext(selected, by_index, context, used)
+
+
+def _query_entity_tokens(query_weights: dict[str, float]) -> set[str]:
+    return {
+        token
+        for atom in query_weights
+        if atom.startswith("ent:")
+        for token in normalize_space(atom[4:]).split()
+        if len(token) > 1
+    }
+
+
+def _compiled_state_card(
+    index: ConversationIndex,
+    wave: WavefrontResult,
+    selected_indices: list[int],
+    token_counter,
+    budget_tokens: int,
+) -> str:
+    """Render compact grounded state lines strictly from selected evidence turns."""
+    ledger = index.state_ledger
+    if ledger is None or not selected_indices:
+        return ""
+    selected = set(selected_indices)
+    query_entities = _query_entity_tokens(wave.query_weights)
+    scored_rows: list[tuple[float, object]] = []
+    seen_lines: set[str] = set()
+    for i in selected:
+        for entry in ledger.entries_for_turn(i):
+            overlap = extract_features(entry.value).atoms.keys() & wave.query_weights.keys()
+            subject_tokens = set(normalize_space(entry.subject).split())
+            subject_hit = bool(subject_tokens & query_entities)
+            slot_hit = bool(wave.query_slots and entry.slot in wave.query_slots)
+            if not (slot_hit or overlap or subject_hit):
+                continue
+            score = (2.4 if slot_hit else 0.0) + min(2.0, sum(wave.query_weights.get(atom, 0.0) for atom in overlap))
+            score += (0.55 if subject_hit else 0.0) + (0.35 if entry.is_update else 0.0) + (0.30 if entry.supersedes_turn_idx is not None else 0.0)
+            if score <= 0.0:
+                continue
+            line = ledger.transition_line(entry)
+            if line in seen_lines:
+                continue
+            seen_lines.add(line)
+            scored_rows.append((score, entry))
+
+    if not scored_rows:
+        return ""
+    by_identity: dict[tuple[str, str], tuple[float, object]] = {}
+    for row in scored_rows:
+        entry = row[1]
+        identity = (entry.subject.casefold(), " ".join(entry.value.lower().split()))
+        if identity not in by_identity or row[0] > by_identity[identity][0]:
+            by_identity[identity] = row
+    rows = list(by_identity.values())
+    superseded = {entry.supersedes_turn_idx for _score, entry in rows if entry.supersedes_turn_idx is not None}
+    rows = [row for row in rows if row[1].turn_idx not in superseded or row[1].supersedes_turn_idx is not None]
+    strongest = sorted(rows, key=lambda row: (-row[0], row[1].turn_idx, row[1].slot))[:8]
+    chronological = sorted((entry for _score, entry in strongest), key=lambda entry: (entry.event_date or "9999", entry.session_pos, entry.turn_idx, entry.slot))
+    cap = min(220, int(0.08 * budget_tokens))
+    lines = ["[Compiled Facts]"]
+    used = token_counter.count(lines[0] + "\n")
+    for entry in chronological:
+        line = "- " + ledger.transition_line(entry)
+        cost = token_counter.count(line + "\n")
+        if len(lines) > 1 and used + cost > cap:
+            break
+        if len(lines) == 1 and used + cost > cap:
+            continue
+        lines.append(line)
+        used += cost
+        if len(lines) >= 9:
+            break
+    return "\n".join(lines) if len(lines) > 1 else ""
 
 
 def pack_wavefront(
@@ -815,6 +874,7 @@ def pack_wavefront(
     token_counter,
     *,
     query: str = "",
+    include_state_card: bool = False,
 ) -> PackedContext:
     """Pack high-value turns under an exact rendered-context token budget."""
     if budget_tokens <= 0 or not wave.turns:
@@ -822,6 +882,29 @@ def pack_wavefront(
     ensure_token_costs(index, token_counter)
     if budget_tokens <= TIGHT_BUDGET_MAX:
         return _pack_tight_budget(index, wave, budget_tokens, token_counter, query)
+
+    if include_state_card:
+        probe = pack_wavefront(index, wave, budget_tokens, token_counter, query=query, include_state_card=False)
+        card = _compiled_state_card(index, wave, probe.selected_indices, token_counter, budget_tokens)
+        if card:
+            prefix = card + "\n\n"
+            card_cost = token_counter.count(prefix)
+            inner_budget = budget_tokens - card_cost
+            if inner_budget > 0:
+                for _attempt in range(3):
+                    inner = pack_wavefront(index, wave, inner_budget, token_counter, query=query, include_state_card=False)
+                    card = _compiled_state_card(index, wave, inner.selected_indices, token_counter, budget_tokens)
+                    if not card:
+                        return inner
+                    prefix = card + "\n\n"
+                    combined = prefix + inner.context
+                    exact = token_counter.count(combined)
+                    if exact <= budget_tokens:
+                        return PackedContext(inner.selected_indices, inner.scored_turns, combined, exact)
+                    inner_budget -= exact - budget_tokens
+                    if inner_budget <= 0:
+                        break
+        return probe
 
     compact_limit = int(COMPACT_FRACTION * budget_tokens)
     session_mass = {
