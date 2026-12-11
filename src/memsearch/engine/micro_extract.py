@@ -7,7 +7,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from memsearch.engine.features import _WORD_RE, extract_features
+from memsearch.engine.features import _uses_character_grams, extract_features
 from memsearch.engine.stance import persona_density, state_update_signal
 from memsearch.engine.temporal import resolve_calendar_atoms
 from memsearch.engine.wavefront import WavefrontResult
@@ -15,7 +15,7 @@ from memsearch.types import Turn
 
 MIN_EXCERPT_TOKENS = 10
 _CAPTION = re.compile(r"\[(?:Photo:\s*|shared\s+)[^\]\n]+\]", re.IGNORECASE)
-_BOUNDARY = re.compile(r"(?<=[.!?;])\s+|\n+")
+_BOUNDARY = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])\s*|\n+")
 _WORD = re.compile(r"\S+")
 _CONTENT = re.compile(r"[^\W_]", re.UNICODE)
 
@@ -60,19 +60,29 @@ def _sentence_ranges(text: str, start: int, stop: int) -> list[tuple[int, int]]:
 
 def _window(text: str, weights: dict[str, float], limit: int, count) -> str:
     """Find a word-aligned source span around the strongest local atom cluster."""
-    words = list(_WORD.finditer(text))
-    if not words:
+    ranges = []
+    for word in _WORD.finditer(text):
+        start = word.start()
+        for pos in range(start, word.end()):
+            if _uses_character_grams(text[pos]):
+                if start < pos:
+                    ranges.append((start, pos))
+                ranges.append((pos, pos + 1))
+                start = pos + 1
+        if start < word.end():
+            ranges.append((start, word.end()))
+    if not ranges:
         return ""
-    starts = [word.start() for word in words]
-    hits = [0.0] * len(words)
+    starts = [start for start, _ in ranges]
+    hits = [0.0] * len(ranges)
     features = extract_features(text)
-    feature_words = list(_WORD_RE.finditer(text))
     for atom, weight in weights.items():
         for pos in features.positions.get(atom, ()):
-            word = bisect_right(starts, feature_words[pos].start()) - 1
-            hits[word] += weight
+            if pos < len(features.offsets):
+                word = bisect_right(starts, features.offsets[pos]) - 1
+                hits[word] += weight
 
-    width = max(1, min(len(words), round(limit * len(words) / max(1, count(text)))))
+    width = max(1, min(len(ranges), round(limit * len(ranges) / max(1, count(text)))))
     prefix = [0.0]
     for hit in hits:
         prefix.append(prefix[-1] + hit)
@@ -86,11 +96,11 @@ def _window(text: str, weights: dict[str, float], limit: int, count) -> str:
         distance = sum(hits[pos] * abs(center - pos) for pos in range(start, end))
         return round(mass, 9), -distance, -start
 
-    start = max(range(len(words) - width + 1), key=density)
+    start = max(range(len(ranges) - width + 1), key=density)
     end = start + width
 
     def span(left: int, right: int) -> str:
-        return text[words[left].start():words[right - 1].end()]
+        return text[ranges[left][0]:ranges[right - 1][1]]
 
     while count(span(start, end)) > limit:
         if end - start == 1:
@@ -100,9 +110,9 @@ def _window(text: str, weights: dict[str, float], limit: int, count) -> str:
         else:
             end -= 1
 
-    while start > 0 or end < len(words):
+    while start > 0 or end < len(ranges):
         neighbors = []
-        if end < len(words) and count(span(start, end + 1)) <= limit:
+        if end < len(ranges) and count(span(start, end + 1)) <= limit:
             neighbors.append((hits[end], start, end + 1))
         if start > 0 and count(span(start - 1, end)) <= limit:
             neighbors.append((hits[start - 1], start - 1, end))

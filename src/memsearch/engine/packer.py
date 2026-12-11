@@ -20,7 +20,7 @@ from memsearch.context import (
 )
 from memsearch.engine.features import ConversationIndex, TurnRecord, normalize_space
 from memsearch.engine.micro_extract import MIN_EXCERPT_TOKENS, extract_excerpt, speaker_label
-from memsearch.engine.temporal import annotate_relative_dates
+from memsearch.engine.temporal import RE_JA_RELATIVE, annotate_relative_dates
 from memsearch.engine.wavefront import ScoredTurn, WavefrontResult
 from memsearch.types import Conversation, RetrievalResult, RetrievedTurn, Turn
 
@@ -589,7 +589,7 @@ def _pack_compact_episodes(
 
 def _named_subject(query: str, speakers: set[str]) -> str | None:
     mentions = []
-    for speaker in sorted(speakers - {"user", "assistant"}):
+    for speaker in sorted(speakers):
         if len(speaker) < 2:
             continue
         match = re.search(rf"(?<!\w){re.escape(speaker)}(?!\w)", query)
@@ -607,26 +607,26 @@ def _tight_resonance(
     speaker_atoms: set[str],
 ) -> float:
     record = index.records[item.index]
-    role = normalize_space(record.turn.speaker)
+    speaker = normalize_space(record.turn.speaker)
     own_signal = sum(value for atom, value in item.self_coverage.items() if atom not in speaker_atoms)
     resonance = item.score + 0.62 * own_signal
     if wave.temporal_query and record.temporal_atoms and own_signal:
         resonance += 0.12 * own_signal
     if wave.assistant_recall_query:
-        if role == "assistant":
+        if record.verbosity > 0:
             pos = index.turn_pos_in_session[item.index]
             if pos > 0:
                 preceding = index.session_records[record.session_pos][pos - 1]
                 prompt = by_index.get(preceding)
-                if prompt and index.records[preceding].turn.speaker.casefold() == "user":
+                if prompt and index.records[preceding].verbosity < 0:
                     # A response can contain the answer even when only its prompt
                     # mentions the topic. Borrow its direct evidence once.
                     return 1.10 * resonance + 0.65 * sum(prompt.self_coverage.values())
-        if role == "user":
+        if record.verbosity < 0:
             return 0.84 * resonance
-    elif wave.first_person_query and role == "assistant":
+    elif wave.first_person_query and record.verbosity > 0:
         return (0.68 if record.token_cost > 160 else 0.85) * resonance
-    if named_subject is not None and role == named_subject:
+    if named_subject is not None and speaker == named_subject:
         return 1.15 * resonance
     return resonance
 
@@ -664,17 +664,25 @@ def _pack_tight_budget(
             timestamps[pos] = timestamp
             headers[pos] = count(compact_session_header(pos, timestamp) + "\n")
         prefix = f"{speaker_label(row.turn.speaker)}: "
-        limit = min(target, budget_tokens - headers[pos] - count(prefix.rstrip()))
+        # Unspaced scripts often need more model tokens for one short statement.
+        unspaced = any(atom.startswith("g2:") for atom in row.features.atoms)
+        excerpt_target = target + 20 if unspaced else target
+        limit = min(excerpt_target, budget_tokens - headers[pos] - count(prefix.rstrip()))
         if limit < MIN_EXCERPT_TOKENS and row.token_cost > budget_tokens - headers[pos]:
             continue
-        if wave.assistant_recall_query and row.turn.speaker.casefold() == "assistant":
-            limit = min(target + 6, budget_tokens - headers[pos] - count(prefix.rstrip()))
+        if wave.assistant_recall_query and row.verbosity > 0:
+            limit = min(excerpt_target + 6, budget_tokens - headers[pos] - count(prefix.rstrip()))
         excerpt = extract_excerpt(row.turn, wave, limit, count, timestamps[pos])
         if excerpt is None:
             continue
-        excerpts[i] = excerpt.body
-        snippets[id(row.turn)] = prefix + excerpt.body
-        costs[i] = count(prefix + excerpt.body + "\n")
+        body = excerpt.body
+        if wave.temporal_query and RE_JA_RELATIVE.search(body):
+            grounded = annotate_relative_dates(body, row.turn.timestamp or timestamps[pos])
+            if count(prefix + grounded) + headers[pos] <= budget_tokens:
+                body = grounded
+        excerpts[i] = body
+        snippets[id(row.turn)] = prefix + body
+        costs[i] = count(prefix + body + "\n")
         item = by_index[i]
         atoms = excerpt.atoms | {f"ent:{row.turn.speaker.casefold()}"}
         scored_excerpt = ScoredTurn(
@@ -930,7 +938,7 @@ def pack_wavefront(
             cost = max(1, selection_cost(i))
             resonance_floor = 0.30 * item.score
             utility = ((gain + resonance_floor) / (cost ** RHO)) * saturation
-            if user_fact_mode and record.turn.speaker.lower() == "assistant" and record.token_cost > 300:
+            if user_fact_mode and record.verbosity > 0 and record.token_cost > 300:
                 utility *= 0.32
             # Resonance breaks ties among equal-coverage atoms but does not
             # overwhelm the explicit bit-saturation objective.
@@ -1002,7 +1010,7 @@ def pack_wavefront(
                         ncost = index.records[neighbor].token_cost
                         verbose_assistant = (
                             user_fact_mode
-                            and index.records[neighbor].turn.speaker.lower() == "assistant"
+                            and index.records[neighbor].verbosity > 0
                             and ncost > 300
                         )
                         if abs(step) == 2 and not (ncost <= 110 and nscore > 0.0 and record.session_pos in high_energy_sessions):
@@ -1040,7 +1048,7 @@ def pack_wavefront(
     def fill_effective_score(i: int) -> float:
         score = by_index[i].score
         record = index.records[i]
-        if user_fact_mode and record.turn.speaker.lower() == "assistant" and record.token_cost > 300:
+        if user_fact_mode and record.verbosity > 0 and record.token_cost > 300:
             score *= 0.32
         if lookup_time_evidence and record.temporal_atoms and by_index[i].self_coverage:
             score *= 1.15

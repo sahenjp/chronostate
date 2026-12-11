@@ -9,6 +9,7 @@ from hashlib import blake2b
 from memsearch.engine.features import ConversationIndex, build_conversation_index
 from memsearch.engine.packer import ensure_token_costs, pack_wavefront, retrieval_result
 from memsearch.engine.stance import persona_density, state_update_signal
+from memsearch.engine.state_compiler import compile_state_chains
 from memsearch.engine.temporal import resolve_calendar_atoms
 from memsearch.engine.wavefront import score_wavefront
 from memsearch.types import Conversation, EvalQuestion, RetrievalResult
@@ -42,6 +43,7 @@ class ConversationIndexCache:
             temporal_resolver=resolve_calendar_atoms,
             stance_functions=(persona_density, state_update_signal),
         )
+        compile_state_chains(index)
         self._cache[key] = index
         self._cache.move_to_end(key)
         while len(self._cache) > self.capacity:

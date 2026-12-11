@@ -124,9 +124,9 @@ The Python import package name is memsearch.
 
 ## Known limits
 
-- The current rules are English-only: morphological rooting, relative dates, and stance cues.
+- Unicode lexical features and repeated state slots work across scripts. Relative-date and discourse rules cover English and Japanese.
 - Pure lexical and structural matching cannot connect zero-overlap semantic paraphrases without shared words or bridge entities.
-- LoCoMo and LongMemEval-S have been evaluated. LongMemEval-M and non-English dialogues are not benchmarked yet.
+- The full benchmark runs cover LoCoMo and LongMemEval-S. Controlled probes cover Japanese dialogue, mixed-language engineering notes, and operational logs. LongMemEval-M remains unevaluated.
 
 ## License
 

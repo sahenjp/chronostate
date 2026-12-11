@@ -14,7 +14,13 @@ KIND_WEIGHTS = {
     "ymd": 2.20,
     "ym": 1.90,
     "season": 1.45,
+    "week": 1.90,
     "num": 1.75,
+    "id": 2.30,
+    "path": 2.50,
+    "g1": 0.70,
+    "g2": 0.65,
+    "g3": 1.00,
     "bi": 1.35,
     "lex": 1.00,
     "pre": 0.45,
@@ -40,18 +46,26 @@ def poisson_bits(count: float, gamma: float = GAMMA) -> float:
 
 
 def feature_surprisal(atom: str, index: ConversationIndex) -> float:
-    """Dual-timescale Shannon surprisal over session and turn document frequency."""
+    """Code length of the atom's presence under two Krichevsky–Trofimov models."""
+    cached = index.surprisal_bits.get(atom)
+    if cached is not None:
+        return cached
     s = max(1, index.session_count)
     n = max(1, index.turn_count)
     dfs = index.df_session.get(atom, 0)
     dft = index.df_turn.get(atom, 0)
-    return 0.65 * math.log2((s + 1.0) / (dfs + 0.5)) + 0.35 * math.log2((n + 1.0) / (dft + 0.5))
+    bits = 0.65 * math.log2((s + 1.0) / (dfs + 0.5)) + 0.35 * math.log2((n + 1.0) / (dft + 0.5))
+    if dft:
+        index.surprisal_bits[atom] = bits
+    return bits
 
 
 def weighted_query_atoms(features: FeatureSet, index: ConversationIndex) -> dict[str, float]:
     out: dict[str, float] = {}
     for atom in features.atoms:
         if atom.startswith("epoch_day:"):
+            continue
+        if atom_kind(atom) in {"g1", "g2", "g3", "id", "path"} and atom not in index.postings:
             continue
         weight = feature_surprisal(atom, index) * kind_weight(atom)
         if weight > 0.0:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import timezone
+from datetime import date, timezone
 
 from memsearch.engine.features import ConversationIndex, adjacent_indices, extract_features, normalize_space
 from memsearch.engine.field import (
@@ -20,11 +20,13 @@ from memsearch.engine.field import (
 from memsearch.engine.stance import (
     is_assistant_recall_query,
     is_first_person_query,
+    is_historical_query,
     is_multi_anchor_query,
     is_preference_query,
     is_state_query,
 )
-from memsearch.engine.temporal import parse_timestamp, resolve_calendar_atoms, temporal_atoms_for_query, temporal_query_intent
+from memsearch.engine.state_compiler import state_chain_scores
+from memsearch.engine.temporal import parse_timestamp, temporal_atoms_for_query, temporal_query_intent, week_atom
 
 
 @dataclass(slots=True)
@@ -74,6 +76,8 @@ def _temporal_specificity(atom: str) -> float:
         return 3.6
     if atom.startswith("ym:"):
         return 1.8
+    if atom.startswith("week:"):
+        return 2.8
     if atom.startswith("season:"):
         return 1.0
     if atom.startswith("year:"):
@@ -107,7 +111,7 @@ def _episodic_diffusion(
         contributions: list[float] = []
         long_assistant = (
             user_fact_mode
-            and record.turn.speaker.lower() == "assistant"
+            and record.verbosity > 0
             and record.token_cost > 320
         )
         for distance in range(1, 5):
@@ -180,10 +184,10 @@ def harvest_bridge_features(
             dft = index.df_turn.get(atom, 0)
             kind = atom_kind(atom)
             cross_session = 2 <= dfs <= max_df_session
-            within_session = dfs >= 1 and dft >= 2 and kind in {"ent", "lex"}
+            within_session = dfs >= 1 and dft >= 2 and kind in {"ent", "lex", "id", "path", "g3"}
             if not (cross_session or within_session):
                 continue
-            if kind not in {"ent", "num", "bi", "lex", "ymd", "ym", "year"}:
+            if kind not in {"ent", "num", "bi", "lex", "ymd", "ym", "year", "week", "id", "path", "g2", "g3"}:
                 continue
             locality = 1.0 if cross_session else 0.65
             accrued[atom] += locality * strength * poisson_bits(count) * feature_surprisal(atom, index) * kind_weight(atom)
@@ -206,7 +210,7 @@ def score_wavefront(
 ) -> WavefrontResult:
     query_features = extract_features(query)
     qtemporal = temporal_atoms_for_query(query, query_time)
-    for atom in qtemporal:
+    for atom in sorted(qtemporal):
         if not atom.startswith("epoch_day:"):
             query_features.add(atom, -1)
     query_weights = weighted_query_atoms(query_features, index)
@@ -214,7 +218,7 @@ def score_wavefront(
     seeds = _select_seed_indices(direct, index)
     bridge_weights = harvest_bridge_features(index, direct, seeds)
 
-    temporal = temporal_query_intent(query)
+    temporal = temporal_query_intent(query) or bool(query_time and qtemporal)
     preference = is_preference_query(query)
     state = is_state_query(query)
     query_entity_count = sum(1 for atom in query_weights if atom.startswith("ent:"))
@@ -223,10 +227,17 @@ def score_wavefront(
     assistant_recall = is_assistant_recall_query(query)
     user_evidence_prior = first_person and not assistant_recall
 
-    qdate_atoms = {atom for atom in qtemporal if not atom.startswith("epoch_day:")}
+    qdate_atoms = tuple(sorted(atom for atom in qtemporal if not atom.startswith("epoch_day:")))
+    query_weeks = {week_atom(date.fromisoformat(atom[4:])) for atom in qdate_atoms if atom.startswith("ymd:")}
+    query_has_week = any(atom.startswith("week:") for atom in qdate_atoms)
     query_dt = parse_timestamp(query_time)
     if query_dt is not None and query_dt.tzinfo is None:
         query_dt = query_dt.replace(tzinfo=timezone.utc)
+    chain_scores = state_chain_scores(
+        index, direct, current=state,
+        history=multi or bool(qdate_atoms) or is_historical_query(query) or (temporal and not state),
+        query_time=query_dt,
+    )
     session_atoms_cache: dict[int, frozenset[str]] = {}
 
     bridge_scores = [0.0] * index.turn_count
@@ -250,8 +261,12 @@ def score_wavefront(
 
     speaker_token_inventory: set[str] = set()
     speaker_tokens_by_turn: list[frozenset[str]] = []
+    name_tokens_by_speaker = {}
     for record in index.records:
-        tokens = _name_tokens(record.turn.speaker)
+        speaker = record.turn.speaker
+        if speaker not in name_tokens_by_speaker:
+            name_tokens_by_speaker[speaker] = _name_tokens(speaker)
+        tokens = name_tokens_by_speaker[speaker]
         speaker_tokens_by_turn.append(tokens)
         speaker_token_inventory.update(tokens)
 
@@ -267,14 +282,19 @@ def score_wavefront(
     stance_scores = [0.0] * index.turn_count
     for i, record in enumerate(index.records):
         session_pos = record.session_pos
+        timestamp = record.turn.timestamp or index.conversation.sessions[session_pos].timestamp
         if session_pos not in session_atoms_cache:
-            session_atoms_cache[session_pos] = _session_day_atoms(record.turn.timestamp)
+            session_atoms_cache[session_pos] = _session_day_atoms(timestamp)
         time_overlap = 0.0
         if qdate_atoms:
             turn_atoms = set(record.temporal_atoms) | set(session_atoms_cache[session_pos])
+            if query_has_week:
+                turn_atoms.update(week_atom(date.fromisoformat(atom[4:])) for atom in tuple(turn_atoms) if atom.startswith("ymd:"))
             for atom in qdate_atoms:
                 if atom in turn_atoms:
                     time_overlap += _temporal_specificity(atom)
+            if query_weeks.intersection(turn_atoms):
+                time_overlap += 2.8
         elif temporal and record.temporal_atoms:
             time_overlap = 0.12
 
@@ -291,18 +311,18 @@ def score_wavefront(
             stance_score += 0.82 * record.persona_density
         if state:
             stance_score += 0.48 * record.state_update
-        if user_evidence_prior and record.turn.speaker.lower() == "user":
+        if user_evidence_prior and record.verbosity < 0:
             stance_score += 0.45
-        elif user_evidence_prior and record.turn.speaker.lower() == "assistant":
+        elif user_evidence_prior and record.verbosity > 0:
             stance_score -= 0.24
-        elif first_person and record.turn.speaker.lower() == "user":
+        elif first_person and record.verbosity < 0:
             stance_score += 0.14
         elif query_entity_count and speaker_match:
             stance_score += 0.10
 
         recency_score = 0.0
         if query_dt is not None:
-            turn_dt = parse_timestamp(record.turn.timestamp)
+            turn_dt = parse_timestamp(timestamp)
             if turn_dt is not None:
                 turn_instant = turn_dt if turn_dt.tzinfo else turn_dt.replace(tzinfo=timezone.utc)
                 days = max(0.0, (query_dt - turn_instant).total_seconds() / 86400.0)
@@ -315,12 +335,12 @@ def score_wavefront(
         preference_floor = 0.0
         if preference and record.persona_density > 0.0:
             preference_floor = min(0.66, 0.28 + 0.42 * record.persona_density)
-            if speaker_match or (first_person and record.turn.speaker.lower() == "user"):
+            if speaker_match or (first_person and record.verbosity < 0):
                 preference_floor = min(0.78, preference_floor + 0.14)
         speaker_identity_floor = 0.85 if speaker_match else (0.28 if addressed_match else 0.0)
         additive_floor = min(0.90, preference_floor + speaker_identity_floor)
 
-        signal = direct.scores[i] + bridge_scores[i] + time_overlap + recency_score
+        signal = direct.scores[i] + bridge_scores[i] + time_overlap + recency_score + chain_scores.get(i, 0.0)
         base = signal * (1.0 + min(0.85, stance_score)) + additive_floor
         base_scores[i] = base
         temporal_scores[i] = time_overlap + recency_score

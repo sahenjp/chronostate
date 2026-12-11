@@ -40,6 +40,15 @@ RE_HYPHEN_DATE = re.compile(r"(?<!\d)(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>
 RE_ISO = re.compile(r"(?<!\d)(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})(?!\d)")
 RE_RELATIVE_DAY = re.compile(r"\b(day\s+before\s+yesterday|yesterday|tomorrow|last\s+night)\b")
 RELATIVE_DAYS = {"day before yesterday": -2, "yesterday": -1, "tomorrow": 1, "last night": -1}
+RE_JA_DATE = re.compile(r"(?<!\d)(?P<year>\d{4})年\s*(?P<month>\d{1,2})月(?:\s*(?P<day>\d{1,2})日)?")
+_JA_PERIODS = {
+    "一昨日": ("day", -2), "昨日": ("day", -1), "今日": ("day", 0), "明日": ("day", 1), "明後日": ("day", 2),
+    "先週": ("week", -1), "今週": ("week", 0), "来週": ("week", 1),
+    "先月": ("month", -1), "今月": ("month", 0), "来月": ("month", 1),
+}
+RE_JA_RELATIVE = re.compile("|".join(sorted(_JA_PERIODS, key=len, reverse=True)))
+RE_JA_ANNOTATION = re.compile(r"\s*\[\d{4}-\d{2}(?:-\d{2})?(?:〜\d{4}-\d{2}-\d{2})?\]")
+RE_JA_TEMPORAL_INTENT = re.compile(r"いつ|何日|何月|何年|日付|時期|順番|どちらが先|どちらが後")
 RE_MONTH_D_Y = re.compile(rf"\b(?P<month>{_MONTH})\.?\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(?P<year>\d{{4}}))?\b", re.I)
 RE_D_MONTH_Y = re.compile(rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>{_MONTH})\.?(?:,?\s+(?P<year>\d{{4}}))?\b", re.I)
 RE_MONTH_YEAR = re.compile(rf"\b(?:in\s+)?(?P<month>{_MONTH})\.?\s+(?P<year>\d{{4}})\b", re.I)
@@ -146,6 +155,12 @@ def parse_timestamp(value: str | None) -> datetime | None:
             return datetime(int(match.group("year")), MONTHS[match.group("month").lower()], int(match.group("day")))
         except ValueError:
             return None
+    match = RE_JA_DATE.fullmatch(text)
+    if match and match["day"]:
+        try:
+            return datetime(int(match["year"]), int(match["month"]), int(match["day"]))
+        except ValueError:
+            return None
     return None
 
 
@@ -184,6 +199,21 @@ def _shift_day(anchor: date, days: int) -> date | None:
 def _shift_month(anchor: date, months: int) -> date | None:
     year, month = divmod(anchor.year * 12 + anchor.month - 1 + months, 12)
     return _safe_date(year, month + 1, 1)
+
+
+def _ja_period(anchor: date, period: str) -> tuple[str, date, date] | None:
+    unit, offset = _JA_PERIODS[period]
+    if unit == "week":
+        start = _shift_day(anchor, 7 * offset - anchor.weekday())
+        end = _shift_day(start, 6) if start else None
+    else:
+        start = end = _shift_month(anchor, offset) if unit == "month" else _shift_day(anchor, offset)
+    return (unit, start, end) if start and end else None
+
+
+def week_atom(day: date) -> str:
+    year, week, _ = day.isocalendar()
+    return f"week:{year:04d}-{week:02d}"
 
 
 def _calendar_day_text(day: date | None) -> str:
@@ -277,7 +307,23 @@ def annotate_relative_dates(text: str, session_timestamp: str | None) -> str:
                 resolved = f"around {resolved}"
         return f"{original} [{resolved}]" if resolved else original
 
-    return RE_INLINE_RELATIVE.sub(annotate, text)
+    text = RE_INLINE_RELATIVE.sub(annotate, text)
+
+    def annotate_japanese(match: re.Match[str]) -> str:
+        original = match.group()
+        period = _ja_period(anchor, original)
+        if period is None or RE_JA_ANNOTATION.match(text, match.end()):
+            return original
+        unit, start, end = period
+        if unit == "week":
+            label = f"{start.isoformat()}〜{end.isoformat()}"
+        elif unit == "month":
+            label = f"{start.year:04d}-{start.month:02d}"
+        else:
+            label = start.isoformat()
+        return f"{original} [{label}]"
+
+    return RE_JA_RELATIVE.sub(annotate_japanese, text)
 
 
 def _offset_days(match: re.Match[str]) -> int | None:
@@ -302,7 +348,8 @@ def resolve_calendar_atoms(text: str, anchor_time: str | datetime | date | None)
     atoms: set[str] = set()
     lower = text.lower()
     inline_candidate = RE_INDEX_INLINE_HINT.search(lower)
-    if not inline_candidate and not RE_TEMPORAL_CANDIDATE.search(lower):
+    japanese_relative = list(RE_JA_RELATIVE.finditer(lower)) if anchor_dt is not None else []
+    if not japanese_relative and not inline_candidate and not RE_TEMPORAL_CANDIDATE.search(lower):
         return frozenset()
 
     def add_day(day: date | None) -> None:
@@ -313,6 +360,24 @@ def resolve_calendar_atoms(text: str, anchor_time: str | datetime | date | None)
         if date.min.year <= year <= date.max.year:
             season = "autumn" if season == "fall" else season
             atoms.update((f"year:{year:04d}", f"season:{year:04d}-{season}"))
+
+    for match in RE_JA_DATE.finditer(lower):
+        first = _safe_date(int(match["year"]), int(match["month"]), int(match["day"] or 1))
+        if first and match["day"]:
+            add_day(first)
+        elif first:
+            atoms.update((f"year:{first.year:04d}", f"ym:{first.year:04d}-{first.month:02d}"))
+    for match in japanese_relative:
+        period = _ja_period(anchor, match.group())
+        if period:
+            unit, start, end = period
+            if unit == "day":
+                add_day(start)
+            else:
+                for day in (start, end):
+                    atoms.update((f"year:{day.year:04d}", f"ym:{day.year:04d}-{day.month:02d}"))
+                if unit == "week":
+                    atoms.add(week_atom(start))
 
     for regex in (RE_MONTH_D_Y, RE_D_MONTH_Y):
         for match in regex.finditer(lower):
@@ -404,7 +469,10 @@ def resolve_calendar_atoms(text: str, anchor_time: str | datetime | date | None)
 
 
 def temporal_query_intent(query: str) -> bool:
-    return bool(TEMPORAL_QUERY_RE.search(query))
+    return bool(
+        TEMPORAL_QUERY_RE.search(query) or RE_JA_TEMPORAL_INTENT.search(query)
+        or RE_JA_RELATIVE.search(query) or RE_JA_DATE.search(query)
+    )
 
 
 def temporal_atoms_for_query(query: str, query_time: str | None) -> frozenset[str]:

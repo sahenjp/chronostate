@@ -6,20 +6,35 @@ Only the Python standard library is used in this package.
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Iterable
+from functools import lru_cache
+from statistics import median
+from typing import TYPE_CHECKING, Iterable
+from unicodedata import category, name, normalize
 
+from memsearch.engine.stance import is_first_person_query
 from memsearch.types import Conversation, Turn
 
-_WORD_RE = re.compile(
-    r"[$€£]?\d+(?:,\d{3})*(?:\.\d+)?(?:%| percent)?|[A-Za-z]+(?:['’][A-Za-z]+)?|\d+(?:[/:-]\d+)+",
-    re.UNICODE,
+if TYPE_CHECKING:
+    from memsearch.engine.state_compiler import StateChain
+
+_NUMBER_PATTERN = r"[$€£]?\d+(?:,\d{3})*(?:\.\d+)?(?:%| percent)?"
+_NUMBER_RE = re.compile(r"[$€£＄]?\d+(?:[,，]\d{3})*(?:[.．]\d+)?(?:[%％]| percent)?")
+_WORD_RE = re.compile(rf"{_NUMBER_PATTERN}|[A-Za-z]+(?:['’][A-Za-z]+)?")
+_QUOTED_RE = re.compile(r"[\"'‘“「『]([^\"'”’」』\n]{2,120})[\"'”’」』]")
+_CODE_RE = re.compile(
+    r"(?<![\w/])(?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+|"
+    r"(?<![\w])(?:[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+|[A-Za-z][a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{1,8}\d{2,8})(?![\w])",
+    re.ASCII,
 )
-_QUOTED_RE = re.compile(r"[\"'‘“]([^\"'”’\n]{2,120})[\"'”’]")
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _SPACE_RE = re.compile(r"\s+")
+_UNSEGMENTED = (
+    "CJK ", "HIRAGANA ", "KATAKANA", "HANGUL ", "BOPOMOFO ",
+    "THAI ", "LAO ", "KHMER ", "MYANMAR ", "TIBETAN ", "YI ",
+)
 
 STOPWORDS = frozenset(
     """
@@ -81,7 +96,48 @@ _IRREGULAR_ROOTS = {
 
 
 def normalize_space(text: str) -> str:
-    return _SPACE_RE.sub(" ", text.strip().lower())
+    return _SPACE_RE.sub(" ", normalize("NFKC", text).strip().casefold())
+
+
+@lru_cache(maxsize=8192)
+def _uses_character_grams(char: str) -> bool:
+    return char in "々〆〇〻" or (not char.isascii() and name(char, "").startswith(_UNSEGMENTED))
+
+
+def _tokens(text: str) -> list[tuple[str, int, bool]]:
+    """Return source offsets for words, numbers, and unspaced script characters."""
+    if text.isascii():
+        return [(match.group(), match.start(), False) for match in _WORD_RE.finditer(text)]
+
+    tokens = []
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if (char.isdecimal() or char in "$€£＄") and (match := _NUMBER_RE.match(text, i)):
+            tokens.append((match.group(), i, False))
+            i = match.end()
+            continue
+        if not (char.isalpha() or char == "〇"):
+            i += 1
+            continue
+
+        start = i
+        unspaced = _uses_character_grams(char)
+        i += 1
+        while i < len(text):
+            char = text[i]
+            if char in "\uff9e\uff9f" or (not char.isascii() and category(char).startswith("M")):
+                i += 1
+            elif unspaced:
+                break
+            elif char.isalpha() and not _uses_character_grams(char):
+                i += 1
+            elif char in "'’" and i + 1 < len(text) and text[i + 1].isalpha() and not _uses_character_grams(text[i + 1]):
+                i += 1
+            else:
+                break
+        tokens.append((text[start:i], start, unspaced))
+    return tokens
 
 
 @lru_cache(maxsize=65536)
@@ -142,20 +198,20 @@ def morphological_root(word: str) -> str:
 
 @lru_cache(maxsize=16384)
 def normalize_number(text: str) -> str | None:
-    t = text.strip().lower().replace("percent", "%").replace(" ", "")
+    t = normalize("NFKC", text).strip().lower().replace("percent", "%").replace(" ", "")
     t = t.lstrip("$€£").rstrip("%")
     t = t.replace(",", "")
     if not re.fullmatch(r"\d+(?:\.\d+)?(?:[/:-]\d+)*", t):
         return None
     if "/" in t or ":" in t or "-" in t:
         return t
-    try:
-        value = float(t)
-    except ValueError:
+    if len(t) > 128:
         return None
-    if value.is_integer():
-        return str(int(value))
-    return ("%f" % value).rstrip("0").rstrip(".")
+    whole, dot, fraction = t.partition(".")
+    whole = str(int(whole))
+    if dot and (fraction := "".join(str(int(char)) for char in fraction).rstrip("0")):
+        return f"{whole}.{fraction}"
+    return whole
 
 
 @dataclass(slots=True)
@@ -165,6 +221,7 @@ class FeatureSet:
     roots: tuple[str, ...] = ()
     token_count: int = 0
     entities: frozenset[str] = frozenset()
+    offsets: tuple[int, ...] = ()
 
     def add(self, atom: str, position: int, amount: int = 1) -> None:
         self.atoms[atom] += amount
@@ -172,7 +229,7 @@ class FeatureSet:
             self.positions[atom].append(position)
 
     def copy(self) -> "FeatureSet":
-        return FeatureSet(Counter(self.atoms), defaultdict(list, {k: list(v) for k, v in self.positions.items()}), self.roots, self.token_count, self.entities)
+        return FeatureSet(Counter(self.atoms), defaultdict(list, {k: list(v) for k, v in self.positions.items()}), self.roots, self.token_count, self.entities, self.offsets)
 
 
 def _entity_spans(tokens: list[tuple[str, str, int]]) -> list[tuple[str, int]]:
@@ -218,17 +275,36 @@ def _entity_spans(tokens: list[tuple[str, str, int]]) -> list[tuple[str, int]]:
 
 
 def extract_features(text: str, speaker: str | None = None) -> FeatureSet:
-    """Extract canonical lexeme, entity, numeric, and compressed bigram atoms."""
-    fs = FeatureSet()
-    matches = list(_WORD_RE.finditer(text))
-    match_starts = [match.start() for match in matches]
-    fs.token_count = len(matches)
+    """Extract Unicode lexemes, character grams, identifiers, and entity atoms."""
+    source_tokens = _tokens(text)
+    offsets = tuple(start for _, start, _ in source_tokens)
+    fs = FeatureSet(token_count=len(source_tokens), offsets=offsets)
     tokens: list[tuple[str, str, int]] = []
     content_roots: list[tuple[str, int]] = []
+    run: list[tuple[str, int]] = []
 
-    for pos, match in enumerate(matches):
-        raw = match.group(0)
-        lower = raw.lower().replace("’", "'")
+    def add_grams() -> None:
+        if len(run) == 1:
+            fs.add(f"g1:{run[0][0]}", run[0][1])
+        for i, (char, pos) in enumerate(run):
+            if i + 1 < len(run):
+                bigram = char + run[i + 1][0]
+                fs.add(f"g2:{bigram}", pos)
+                if i + 2 < len(run):
+                    fs.add(f"g3:{bigram + run[i + 2][0]}", pos)
+        run.clear()
+
+    run_end = 0
+    for pos, (source, start, unspaced) in enumerate(source_tokens):
+        raw = normalize("NFKC", source)
+        lower = raw.casefold().replace("’", "'")
+        if run and (not unspaced or start != run_end):
+            add_grams()
+        if unspaced:
+            run.append((lower, pos))
+            run_end = start + len(source)
+            tokens.append((source, "", pos))
+            continue
         tokens.append((raw, lower, pos))
         if raw[:1].isdigit() or raw[:1] in "$€£":
             number = normalize_number(raw)
@@ -237,13 +313,32 @@ def extract_features(text: str, speaker: str | None = None) -> FeatureSet:
                 continue
         if lower in _NUMBER_WORDS:
             fs.add(f"num:{_NUMBER_WORDS[lower]}", pos)
-        if lower.isalpha():
-            root = morphological_root(lower)
+        if lower.isalpha() or not lower.isascii() and category(lower[-1]).startswith("M"):
+            root = morphological_root(lower) if lower.isascii() else lower
             if root and root not in STOPWORDS and len(root) > 1:
                 fs.add(f"lex:{root}", pos)
-                if len(lower) >= 6:
+                if len(lower) >= 6 and lower.isascii():
                     fs.add(f"pre:{root[:5]}", pos)
                 content_roots.append((root, pos))
+    if run:
+        add_grams()
+
+    for match in _CODE_RE.finditer(text):
+        literal = match.group().rstrip(".")
+        pos = bisect_left(offsets, match.start())
+        if "/" in literal:
+            # Dates and fractions already have their own features.
+            if any(char.isalpha() for char in literal):
+                fs.add(f"path:{normalize_space(literal.removeprefix('./'))}", pos)
+            continue
+        parts = [part.lower() for part in _CAMEL_BOUNDARY.sub("_", literal).split("_") if part]
+        fs.add("id:" + "_".join(parts), pos)
+        # Preserve searchable parts also when the identifier lacks underscores.
+        if "_" not in literal and len(parts) > 1:
+            for part in parts:
+                root = morphological_root(part)
+                if len(root) > 1 and root not in STOPWORDS:
+                    fs.add(f"lex:{root}", pos)
 
     for (r1, p1), (r2, _p2) in zip(content_roots, content_roots[1:]):
         if r1 != r2:
@@ -255,10 +350,10 @@ def extract_features(text: str, speaker: str | None = None) -> FeatureSet:
         fs.add(f"ent:{phrase}", pos)
     for match in _QUOTED_RE.finditer(text):
         phrase = normalize_space(match.group(1))
-        words = [w for w in re.findall(r"[A-Za-z0-9]+", phrase) if w]
+        words = re.findall(r"[^\W_]+", phrase)
         if 1 <= len(words) <= 8:
             entities.add(phrase)
-            prefix_pos = bisect_left(match_starts, match.start(1))
+            prefix_pos = bisect_left(offsets, match.start(1))
             fs.add(f"ent:{phrase}", prefix_pos)
 
     if speaker:
@@ -283,6 +378,7 @@ class TurnRecord:
     persona_density: float = 0.0
     state_update: float = 0.0
     token_cost: int = 0
+    verbosity: int = 0
 
 
 @dataclass(slots=True)
@@ -300,6 +396,9 @@ class ConversationIndex:
     session_ids: list[str]
     session_header_costs: dict[int, int]
     token_cost_backend: str | None = None
+    state_chains: tuple[StateChain, ...] = ()
+    state_postings: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    surprisal_bits: dict[str, float] = field(default_factory=dict)
 
     @property
     def turn_count(self) -> int:
@@ -324,8 +423,40 @@ def adjacent_indices(index: ConversationIndex, atom: str) -> set[int]:
 
 
 def add_atoms(fs: FeatureSet, atoms: Iterable[str]) -> None:
-    for atom in atoms:
+    for atom in sorted(atoms):
         fs.add(atom, -1)
+
+
+def _profile_speakers(records: list[TurnRecord], sessions: list[list[int]]) -> None:
+    """Infer concise and verbose partners when length and turn-taking agree."""
+    by_speaker: dict[str, list[int]] = defaultdict(list)
+    for i, record in enumerate(records):
+        by_speaker[record.turn.speaker.casefold()].append(i)
+    if len(by_speaker) == 1 and sum(is_first_person_query(row.turn.text) for row in records) > len(records) / 2:
+        # A first-person journal also has a recoverable narrator perspective.
+        for row in records:
+            row.verbosity = -1
+        return
+    if len(by_speaker) != 2:
+        return
+    left, right = by_speaker.values()
+    left_median = median(records[i].features.token_count for i in left)
+    right_median = median(records[i].features.token_count for i in right)
+    if max(left_median, right_median) < 2 * max(1, min(left_median, right_median)):
+        return
+    transitions = sum(max(0, len(rows) - 1) for rows in sessions)
+    same_speaker = sum(
+        records[a].turn.speaker.casefold() == records[b].turn.speaker.casefold()
+        for rows in sessions
+        for a, b in zip(rows, rows[1:])
+    )
+    if not transitions or same_speaker / transitions > 0.35:
+        return
+    concise, verbose = (left, right) if left_median < right_median else (right, left)
+    for i in concise:
+        records[i].verbosity = -1
+    for i in verbose:
+        records[i].verbosity = 1
 
 
 def build_conversation_index(conversation: Conversation, temporal_resolver=None, stance_functions=None) -> ConversationIndex:
@@ -373,6 +504,8 @@ def build_conversation_index(conversation: Conversation, temporal_resolver=None,
     for atoms in session_feature_sets:
         for atom in atoms:
             df_session[atom] += 1
+
+    _profile_speakers(records, session_records)
 
     turn_pos_in_session = [0] * len(records)
     for rows in session_records:
